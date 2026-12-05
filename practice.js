@@ -8,24 +8,29 @@
   const difficultySelector = ".text-difficulty-easy, .text-difficulty-medium, .text-difficulty-hard, [diff]";
   const hiddenAttribute = "data-lc-zen-hidden";
   const difficulties = /^(?:Easy|Medium|Hard|简单|中等|困难|簡單|困難)$/i;
-  const statLabel = /^(?:Accepted|Acceptance Rate|接受率|通过率|通過率|通过数|通過數|通过次数|通过|通過|已通过)$/i;
-  const statValue = /^[\d.,\s]+(?:[KMB万萬亿億%])?$/i;
+  const acceptedLabel = /^(?:Accepted|通过数|通過數|通过次数|通过|通過|已通过)$/i;
+  const rateLabel = /^(?:Acceptance Rate|接受率|通过率|通過率)$/i;
+  const statValue = /^[\d.,\s]+(?:[KMB万萬亿億%])?(?:\s*\/\s*[\d.,\s]+[KMB万萬亿億]?)?$/i;
   const resetLabel = /^(?:Reset (?:code|editor|to default(?: code(?: definition)?)?)|(?:重置|恢复|還原|重設)(?:为|為|至)?(?:默认|初始|預設)?(?:代码(?:定义)?|程式碼|编辑器|模板)|初始化代码)[.!！。]?$/i;
   const resetIcon = ".fa-arrow-rotate-left, [data-icon='arrow-rotate-left'], svg.lucide-rotate-ccw, path[d^='M40 224c-13.3 0-24-10.7-24-24V56'], path[d^='M5.725 9.255h2.843']";
   const resetMessage = /(?:current code will be discarded|reset to the default code|您将放弃所有更改|放弃所有更改并初始化代码|初始化代码|將捨棄所有變更)/i;
   const confirmLabel = /^(?:Confirm|Reset|OK|确认|确认重置|确定|确定重置|重置|初始化|確認|確定)$/i;
+  const stopwatchReset = "button:is([aria-label='Reset'], [aria-label='重置']):has(.fa-arrows-rotate)";
+  const stopwatchMore = "button:is([aria-label='More actions'], [aria-label='更多操作']):has(.fa-ellipsis-vertical)";
+  const stopwatchToggle = "[role='button']:is([aria-label='Stopwatch'], [aria-label='Timer'], [aria-label='计时'], [aria-label='倒计时']):has(.fa-stopwatch, .fa-timer)";
+  const stopwatchReadout = "[role='button']:is([aria-label='Start'], [aria-label='Pause'], [aria-label='Resume'], [aria-label='开始'], [aria-label='暂停'], [aria-label='继续'])";
+  const startStopwatchLabel = /^(?:Start Stopwatch|开始计时)$/i;
   const settleMs = 300;
   const confirmationMs = 2000;
-  const chinese = location.hostname === "leetcode.cn";
   const initialSlug = route(location.pathname);
+  const visibility = { showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false };
+  const visibilityKeys = Object.keys(visibility);
+  const changedVisibility = new Set();
 
   let visit;
   let previouslyVisited = false;
   let frame = 0;
-  let timerInterval = 0;
-  const timer = document.createElement("time");
-  timer.id = "lc-zen-timer";
-  timer.setAttribute("role", "timer");
+  let stopwatchMenu;
 
   function text(element) {
     return element.textContent.trim().replace(/\s+/g, " ");
@@ -73,24 +78,29 @@
         }
       }
       if (scope && title) {
-        for (const badge of scope.querySelectorAll(difficultySelector)) {
-          if (!content.contains(badge) && difficulties.test(text(badge))
-              && (title.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING)
-              && (badge.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-            hidden.add(badge);
+        if (!visibility.showDifficulty) {
+          for (const badge of scope.querySelectorAll(difficultySelector)) {
+            if (!content.contains(badge) && difficulties.test(text(badge))
+                && (title.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING)
+                && (badge.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+              hidden.add(badge);
+            }
           }
         }
 
         for (const label of scope.querySelectorAll("span, div, dt, p")) {
           if (content.contains(label) || label.contains(content) || label.children.length
-              || !statLabel.test(text(label))
               || !(content.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING)
               || label.closest("details, [role='dialog'], [role='table'], table")) continue;
+          const labelText = text(label);
+          if ((visibility.showAcceptedCount || !acceptedLabel.test(labelText))
+              && (visibility.showAcceptanceRate || !rateLabel.test(labelText))) continue;
 
           // Hide a complete label/value tile, leaving adjacent stats and prose alone.
           for (let tile = label.parentElement; tile && tile !== scope && !tile.contains(content); tile = tile.parentElement) {
-            const value = text(tile).slice(text(label).length).trim();
-            if (!text(tile).startsWith(text(label))) break;
+            const tileText = text(tile);
+            if (!tileText.startsWith(labelText)) break;
+            const value = tileText.slice(labelText.length).trim();
             if (statValue.test(value)) {
               hidden.add(tile);
               break;
@@ -212,51 +222,104 @@
     schedule();
   }
 
-  function updateTimer() {
-    if (!visit || !document.body) return;
-    if (!timer.isConnected) {
-      if (!document.querySelector("#editor, " + statementSelector)) return;
-      document.body.append(timer);
+  function findStopwatch() {
+    const roots = Array.from(document.querySelectorAll(stopwatchReset), reset =>
+      reset.closest("[aria-haspopup='dialog'][aria-controls]"))
+      .filter(root => visible(root) && root.querySelector(stopwatchMore));
+    if (roots.length === 1) return roots[0];
+  }
+
+  function nativeStopwatchDialog() {
+    const dialog = stopwatchMenu?.root.isConnected && document.getElementById(stopwatchMenu.id);
+    if (visible(dialog) && dialog.getAttribute("role") === "dialog") return dialog;
+  }
+
+  function updateStopwatch(visit) {
+    if (visit.stopwatchFinished || visit.reset === "confirming") return;
+    if (visit.needsTitle && !titleLink(document, visit.slug)) return;
+
+    const dialog = nativeStopwatchDialog();
+    if (dialog) {
+      const start = Array.from(dialog.querySelectorAll("button")).find(button =>
+        usable(button) && startStopwatchLabel.test(text(button)));
+      if (start) {
+        visit.stopwatchRoot = stopwatchMenu.root;
+        visit.stopwatchFinished = true;
+        stopwatchMenu = undefined;
+        start.click();
+      } else if (!stopwatchMenu.selected) {
+        // The stopwatch and countdown cards are sibling divs in LeetCode's setup dialog.
+        const card = dialog.querySelector(".fa-stopwatch")?.closest("div.cursor-pointer");
+        if (visible(card) && /^(?:Stopwatch|计时)$/.test(text(card))) {
+          stopwatchMenu.selected = true;
+          card.click();
+        }
+      }
+      return;
     }
-    const seconds = Math.floor((performance.now() - visit.started) / 1000);
-    const parts = [Math.floor(seconds / 60) % 60, seconds % 60];
-    if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
-    const label = parts.map(part => String(part).padStart(2, "0")).join(":");
-    if (timer.textContent !== label) {
-      timer.textContent = label;
-      timer.dateTime = "PT" + seconds + "S";
-      timer.setAttribute("aria-label", chinese ? "已用时间 " + label : "Elapsed time " + label);
+
+    const root = findStopwatch();
+    if (!root) return;
+    if (visit.stopwatchRoot !== root) {
+      visit.stopwatchRoot = root;
+      visit.stopwatchReady = false;
+      clearTimeout(visit.stopwatchRetry);
+      visit.stopwatchRetry = setTimeout(() => {
+        visit.stopwatchReady = true;
+        schedule();
+      }, settleMs);
+      return;
     }
+    if (!visit.stopwatchReady) return;
+
+    if (stopwatchMenu?.root === root) return;
+
+    if (Array.from(document.querySelectorAll(dialogSelector)).some(visible)) return;
+    const readout = root.querySelector(stopwatchReadout);
+    const reset = root.querySelector(stopwatchReset);
+    if (!visit.stopwatchReset && usable(readout) && usable(reset)
+        && (!/^0+:00:00$/.test(text(readout)) || /^(?:Pause|暂停)$/.test(readout.getAttribute("aria-label")))) {
+      visit.stopwatchReset = true;
+      reset.click();
+      schedule();
+      return;
+    }
+
+    const trigger = [root.querySelector(stopwatchToggle), root.querySelector(stopwatchMore)].find(usable);
+    if (!trigger) return;
+    const id = trigger.closest("[aria-haspopup='dialog'][aria-controls]")?.getAttribute("aria-controls");
+    if (!id) return;
+    stopwatchMenu = { root, id, selected: false };
+    trigger.click();
+    schedule();
   }
 
   function leave() {
     if (!visit) return;
     clearTimeout(visit.retry);
-    clearInterval(timerInterval);
+    clearTimeout(visit.stopwatchRetry);
     observer.disconnect();
     for (const element of visit.hidden) element.removeAttribute(hiddenAttribute);
     visit = undefined;
-    timer.remove();
   }
 
   function syncRoute() {
     const slug = route(location.pathname);
     if (slug === visit?.slug) return;
     leave();
+    if (!nativeStopwatchDialog()) stopwatchMenu = undefined;
     if (!slug) return;
     // A document first opened on a listing can retain its DOM during SPA entry.
     const needsTitle = previouslyVisited || slug !== initialSlug;
-    visit = { slug, needsTitle, started: performance.now(), hidden: new Set(), reset: "waiting" };
+    visit = { slug, needsTitle, hidden: new Set(), reset: "waiting" };
     previouslyVisited = true;
     observer.observe(document, {
       subtree: true,
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["disabled", "aria-disabled", "aria-label", "aria-hidden", "class", "hidden", "href", "id", "role", "title"],
+      attributeFilter: ["disabled", "aria-disabled", "aria-label", "aria-hidden", "aria-expanded", "aria-controls", "class", "hidden", "href", "id", "inert", "role", "title"],
     });
-    updateTimer();
-    timerInterval = setInterval(updateTimer, 250);
     schedule();
   }
 
@@ -266,14 +329,14 @@
       frame = 0;
       syncRoute();
       if (!visit || !document.body) return;
-      updateTimer();
       hideStatementMetadata(visit);
-      updateReset(visit);
+      if (!nativeStopwatchDialog()) updateReset(visit);
+      updateStopwatch(visit);
     });
   }
 
   const observer = new MutationObserver(records => {
-    if (records.some(record => !timer.contains(record.target))) schedule();
+    if (!visit?.stopwatchFinished || records.some(record => !visit.stopwatchRoot?.contains(record.target))) schedule();
   });
 
   function protectEdits(event) {
@@ -282,9 +345,36 @@
     if (visit) finishReset(visit);
   }
 
+  function refreshVisibility() {
+    if (visit && visit.slug === route(location.pathname)) hideStatementMetadata(visit);
+  }
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    for (const key of visibilityKeys) {
+      if (!(key in changes)) continue;
+      changedVisibility.add(key);
+      visibility[key] = changes[key].newValue === true;
+    }
+    refreshVisibility();
+  });
+  chrome.storage.local.get(visibilityKeys).then(settings => {
+    for (const key of visibilityKeys) {
+      if (!changedVisibility.has(key)) visibility[key] = settings[key] === true;
+    }
+    refreshVisibility();
+  }, () => {});
+
   for (const type of ["pointerdown", "keydown", "beforeinput", "compositionstart", "paste", "cut", "drop"]) {
     document.addEventListener(type, protectEdits, true);
   }
+  document.addEventListener("click", event => {
+    if (!event.isTrusted || !visit || visit.stopwatchFinished) return;
+    if (!findStopwatch()?.contains(event.target) && !nativeStopwatchDialog()?.contains(event.target)) return;
+    visit.stopwatchFinished = true;
+    stopwatchMenu = undefined;
+    schedule();
+  }, true);
   navigation.addEventListener("currententrychange", () => {
     syncRoute();
     schedule();
