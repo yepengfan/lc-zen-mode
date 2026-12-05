@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "check": "node --check practice.js && node --check test/browser.cjs && node test/manifest.cjs",
+    "check": "node --check practice.js && node --check popup.js && node --check test/browser.cjs && node test/manifest.cjs",
     "test": "node test/browser.cjs"
   },
   "devDependencies": {
