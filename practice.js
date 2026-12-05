@@ -12,6 +12,9 @@
   const acceptedLabel = /^(?:Accepted|通过数|通過數|通过次数|通过|通過|已通过)$/i;
   const rateLabel = /^(?:Acceptance Rate|接受率|通过率|通過率)$/i;
   const statValue = /^[\d.,\s]+(?:[KMB万萬亿億%])?(?:\s*\/\s*[\d.,\s]+[KMB万萬亿億]?)?$/i;
+  const supplementLabel = /^(?:Topics|Tags|Related Topics|Companies|Related Companies|Hints?(?:\s*\d+)?|Similar (?:Questions|Problems)|(?:Discussion|Comments)(?:\s*\([\d.,\sKMB]+\))?|Contributors?|相关标签|相關標籤|相关企业|相關企業|提示(?:\s*\d+)?|相似题目|相似題目|(?:评论|評論|讨论|討論)(?:\s*[（(][\d.,\sKMB万萬]+[）)])?|贡献者|貢獻者)$/i;
+  const interviewLabel = /^(?:(?:Seen|Have you seen) this (?:question|problem) in (?:a real|an) interview(?: before)?|面试中遇到过这道题|面試中遇到過這道題)\s*[?？]/i;
+  const statementCopyright = /^(?:Copyright\s*)?©\s*\d{4}\s*(?:LeetCode\b|领扣网络|領扣網絡)/i;
   const resetLabel = /^(?:Reset (?:code|editor|to default(?: code(?: definition)?)?)|(?:重置|恢复|還原|重設)(?:为|為|至)?(?:默认|初始|預設)?(?:代码(?:定义)?|程式碼|编辑器|模板)|初始化代码)[.!！。]?$/i;
   const resetIcon = ".fa-arrow-rotate-left, [data-icon='arrow-rotate-left'], svg.lucide-rotate-ccw, path[d^='M40 224c-13.3 0-24-10.7-24-24V56'], path[d^='M5.725 9.255h2.843']";
   const resetMessage = /(?:current code will be discarded|reset to the default code|您将放弃所有更改|放弃所有更改并初始化代码|初始化代码|將捨棄所有變更)/i;
@@ -24,7 +27,7 @@
   const settleMs = 300;
   const confirmationMs = 2000;
   const initialSlug = route(location.pathname);
-  const visibility = { showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false };
+  const visibility = { showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false };
   const visibilityKeys = Object.keys(visibility);
   const changedVisibility = new Set();
 
@@ -64,6 +67,52 @@
     });
   }
 
+  function isSupplementRow(row) {
+    // Native rows put their label before the panel body, count, or action buttons.
+    for (let heading = row; heading; heading = heading.firstElementChild) {
+      const label = text(heading);
+      if (supplementLabel.test(label) || interviewLabel.test(label) || statementCopyright.test(label)) return true;
+    }
+    return false;
+  }
+
+  function hideSupplementRow(row, hidden) {
+    if (visibility.showSupplement || !isSupplementRow(row)) return;
+    hidden.set(row, "supplement");
+    for (const divider of [row.previousElementSibling, row.nextElementSibling]) {
+      if (divider?.matches("hr")) hidden.set(divider, "supplement");
+    }
+  }
+
+  function hideSupplement(content, pane, hidden) {
+    // The description scroller ends before the separate fixed action toolbar.
+    for (let branch = content; branch !== pane; branch = branch.parentElement) {
+      for (let row = branch.nextElementSibling; row; row = row.nextElementSibling) {
+        if (!row.matches(".flex.flex-col.gap-3")) {
+          hideSupplementRow(row, hidden);
+          continue;
+        }
+
+        for (const child of row.children) {
+          const tiles = Array.from(child.children);
+          if (tiles.some(tile => hidden.get(tile) === "")) {
+            // Drop orphaned separators and the empty stats row when its tiles are hidden.
+            const separators = tiles.filter(tile => tile.matches(".border-r"));
+            if (tiles.filter(tile => !hidden.has(tile) && !separators.includes(tile)).length < 2) {
+              for (const separator of separators) hidden.set(separator, "");
+            }
+            if (tiles.every(tile => hidden.has(tile))) hidden.set(child, "");
+          } else {
+            hideSupplementRow(child, hidden);
+          }
+        }
+        if (row.children.length && Array.from(row.children).every(child => hidden.has(child))) {
+          hidden.set(row, Array.from(row.children).some(child => hidden.get(child) === "supplement") ? "supplement" : "");
+        }
+      }
+    }
+  }
+
   function hideStatementMetadata(visit) {
     const hidden = new Map();
     const content = descriptionRoute() && Array.from(document.querySelectorAll(statementSelector)).find(visible);
@@ -80,6 +129,7 @@
       }
       if (!title) return;
       if (scope) {
+        visit.statementPane = content.closest(".overflow-y-auto") || scope;
         if (!visibility.showDifficulty) {
           for (const badge of scope.querySelectorAll(difficultySelector)) {
             if (!content.contains(badge) && difficulties.test(text(badge))
@@ -110,6 +160,7 @@
             if (value) break;
           }
         }
+        hideSupplement(content, visit.statementPane, hidden);
       }
     }
 
@@ -367,8 +418,9 @@
   const observer = new MutationObserver(records => {
     // A frame callback can run after the native overlay has already painted.
     advanceAutomaticDialogs();
-    if (visit && records.some(record => Array.from(record.addedNodes).some(node =>
-      node.nodeType === Node.ELEMENT_NODE && (node.matches(statementSelector) || node.querySelector(statementSelector))))) {
+    if (visit && records.some(record => visit.statementPane?.contains(record.target)
+      || Array.from(record.addedNodes).some(node => node.nodeType === Node.ELEMENT_NODE
+        && (node.matches(statementSelector) || node.querySelector(statementSelector))))) {
       refreshVisibility();
     }
     if (!visit?.stopwatchFinished || records.some(record => !visit.stopwatchRoot?.contains(record.target))) schedule();
@@ -415,6 +467,7 @@
   }, true);
   navigation.addEventListener("currententrychange", () => {
     syncRoute();
+    refreshVisibility();
     schedule();
   });
   addEventListener("pagehide", () => leave());

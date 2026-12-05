@@ -12,10 +12,16 @@ function fixture(chinese) {
     title: "示例题目", difficulty: "简单", accepted: "通过次数", rate: "通过率",
     submissions: "提交数", reset: "重置代码", cancel: "取消", confirm: "确认",
     message: "您将放弃所有更改并初始化代码",
+    constraints: "提示：", followUp: "进阶：", poll: "面试中遇到过这道题？",
+    topics: "相关标签", companies: "相关企业", hint: "提示", similar: "相似题目",
+    discussion: "评论", contributors: "贡献者", footer: "© 2026 领扣网络（上海）有限公司",
   } : {
     title: "Example problem", difficulty: "Easy", accepted: "Accepted", rate: "Acceptance Rate",
     submissions: "Submissions", reset: "Reset to default code definition", cancel: "Cancel", confirm: "Confirm",
     message: "Your current code will be discarded and reset to the default code!",
+    constraints: "Constraints:", followUp: "Follow-up:", poll: "Seen this question in a real interview?",
+    topics: "Topics", companies: "Companies", hint: "Hint", similar: "Similar Questions",
+    discussion: "Discussion", contributors: "Contributors", footer: "Copyright © 2026 LeetCode. All rights reserved.",
   };
 
   return '<!doctype html><meta charset="utf-8"><title>Practice fixture</title>'
@@ -24,6 +30,7 @@ function fixture(chinese) {
       window.opens = [];
       window.resets = [];
       window.paintedOverlays = [];
+      window.paintedSupplement = [];
       const watchOverlay = (element, name) => {
         const sample = () => {
           if (!element.isConnected) return;
@@ -38,18 +45,48 @@ function fixture(chinese) {
       const workspace = document.querySelector("#workspace");
       const slug = () => location.pathname.split("/")[2];
 
-      window.mountStatement = () => {
+      window.mountSupplement = () => {
+        const pane = document.querySelector("#description .overflow-y-auto");
+        const details = pane.querySelector("#details");
+        const rows = [
+          ["poll", '<div><span>' + labels.poll + '</span> <span>1/5</span></div><button>Yes</button>'],
+          ...[["topics", labels.topics], ["companies", labels.companies], ["hint-1", labels.hint + " 1"],
+            ["hint-2", labels.hint + " 2"], ["similar", labels.similar], ["discussion", labels.discussion + " (2.3K)"]]
+            .map(([id, label]) => [id, '<details><summary>' + label + '</summary><div>Native content</div></details>']),
+          ["contributors", '<span>' + labels.contributors + '</span><span>LeetCode</span>'],
+        ];
+        details.insertAdjacentHTML("beforeend", rows.map(([id, html]) =>
+          '<hr data-supplement><div data-supplement id="' + id + '">' + html + '</div>').join(""));
+        pane.insertAdjacentHTML("beforeend", '<div data-supplement id="footer"><div>' + labels.footer + '</div></div>');
+        const nodes = Array.from(pane.querySelectorAll("[data-supplement]"));
+        requestAnimationFrame(() => {
+          window.paintedSupplement.push(...nodes.filter(node => node.getClientRects().length).map(node => node.id || "divider"));
+        });
+      };
+
+      window.mountStatement = (options = {}) => {
         document.querySelector("#description")?.remove();
         const statement = document.createElement("section");
         statement.id = "description";
         statement.setAttribute("role", "tabpanel");
-        statement.innerHTML = '<a href="/problems/' + slug() + '/">1. ' + labels.title + '</a>'
+        statement.innerHTML = '<div class="overflow-y-auto" style="display:flex;flex-direction:column;gap:16px">'
+          + '<a href="/problems/' + slug() + '/">1. ' + labels.title + '</a>'
           + '<p><span id="difficulty" class="text-difficulty-easy">' + labels.difficulty + '</span></p>'
-          + '<article data-track-load="description_content"><span id="prose">' + labels.accepted + '</span></article>'
-          + '<div><div id="accepted"><div>' + labels.accepted + '</div><div><span>2,100,000</span><span>/3M</span></div></div>'
-          + '<div id="submissions"><span>' + labels.submissions + '</span><strong>3M</strong></div>'
-          + '<div id="rate"><span>' + labels.rate + '</span><strong>70%</strong></div></div>';
+          + '<div><article data-track-load="description_content"><span id="prose">' + labels.accepted + '</span>'
+          + '<p id="constraints">' + labels.constraints + '</p><p id="follow-up" style="margin:0">' + labels.followUp + '</p></article></div>'
+          + '<div id="details" class="flex flex-col gap-3" style="margin-top:24px"><div id="stats">'
+          + '<div id="accepted"><div>' + labels.accepted + '</div><div><span>2,100,000</span><span>/3M</span></div></div>'
+          + '<div class="border-r" id="stat-divider"></div>'
+          + '<div id="rate"><span>' + labels.rate + '</span><strong>70%</strong></div>'
+          + (options.submissions ? '<div id="submissions"><span>' + labels.submissions + '</span><strong>3M</strong></div>' : '')
+          + '</div></div></div><div id="fixed-actions"><button>' + labels.discussion + '</button></div>';
         workspace.prepend(statement);
+        if (options.supplementDelay) {
+          const pane = statement.firstElementChild;
+          setTimeout(() => { if (pane.isConnected) window.mountSupplement(); }, options.supplementDelay);
+        } else {
+          window.mountSupplement();
+        }
       };
 
       window.addReset = (delay = 80) => {
@@ -177,7 +214,7 @@ function fixture(chinese) {
       window.enter = (path, options = {}) => {
         history.pushState(null, "", path);
         setTimeout(() => {
-          window.mountStatement();
+          window.mountStatement(options);
           window.mountEditor(options);
           window.mountStopwatch();
         }, options.mountDelay || 0);
@@ -195,7 +232,7 @@ function fixture(chinese) {
       });
 
       if (slug()) {
-        window.mountStatement();
+        window.mountStatement({ submissions: true });
         window.mountEditor({ language: "Java" });
         setTimeout(window.mountStopwatch, 550);
       }
@@ -233,8 +270,8 @@ async function popupURL(browser) {
 }
 
 async function checkVisibilityPopup(browser, popupUrl, page, problem) {
-  const labels = ["Show difficulty", "Show accepted count", "Show acceptance rate"];
-  const parts = ["#difficulty", "#accepted", "#rate"];
+  const labels = ["Show difficulty", "Show accepted count", "Show acceptance rate", "Show supplemental section"];
+  const parts = ["#difficulty", "#accepted", "#rate", "#topics"];
   const popup = await browser.newPage();
   await popup.goto(popupUrl);
   await popup.waitForFunction(() => !document.querySelector("input").disabled);
@@ -246,7 +283,7 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem) {
     for (const [index, selector] of parts.entries()) await assertVisible(page, selector, enabled.includes(index));
   };
   try {
-    assert.equal(await popup.getByRole("switch").count(), 3);
+    assert.equal(await popup.getByRole("switch").count(), 4);
     for (const [index, label] of labels.entries()) {
       assert.equal(await item(label).isChecked(), false);
       await item(label).focus();
@@ -259,6 +296,20 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem) {
     await item(labels[0]).check();
     await item(labels[2]).check();
     await assertParts([0, 2]);
+    await item(labels[3]).check();
+    await assertParts([0, 2, 3]);
+    for (const id of ["poll", "companies", "hint-1", "similar", "discussion", "contributors", "footer"]) {
+      await assertVisible(page, "#" + id, true);
+    }
+    const hint = page.locator("#hint-2 details");
+    await hint.locator("summary").click();
+    assert.equal(await hint.evaluate(details => details.open), true);
+    await item(labels[3]).uncheck();
+    await assertParts([0, 2]);
+    await item(labels[3]).check();
+    await assertParts([0, 2, 3]);
+    assert.equal(await hint.evaluate(details => details.open), true);
+    await assertVisible(page, "#hint-2 details div", true);
     assert.equal(await page.locator("#code").inputValue(), code);
     assert.deepEqual(await page.evaluate(() => window.opens), opens);
     assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), stopwatch);
@@ -270,15 +321,18 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem) {
     assert.equal(await item(labels[0]).isChecked(), true);
     assert.equal(await item(labels[1]).isChecked(), false);
     assert.equal(await item(labels[2]).isChecked(), true);
+    assert.equal(await item(labels[3]).isChecked(), true);
 
     await page.reload();
-    await assertParts([0, 2]);
-    await page.evaluate(path => window.enter(path, { mountDelay: 500 }), problem("popup-next"));
+    await assertParts([0, 2, 3]);
+    await page.evaluate(path => window.enter(path, { mountDelay: 500, supplementDelay: 150 }), problem("popup-next"));
     await page.locator("#description a[href='/problems/popup-next/']").waitFor();
-    await assertParts([0, 2]);
+    await assertParts([0, 2, 3]);
     await item(labels[0]).uncheck();
     await item(labels[2]).uncheck();
+    await item(labels[3]).uncheck();
     await assertParts([]);
+    await assertVisible(page, "#details", false);
   } finally {
     await popup.close();
   }
@@ -308,6 +362,9 @@ async function runHost(browser, host, popupUrl) {
   // The lone server-rendered badge keeps its row height until other badges mount.
   assert.ok(await page.locator("#difficulty").evaluate(badge => badge.getBoundingClientRect().height > 0));
   for (const id of ["outside", "prose", "submissions"]) await assertVisible(page, "#" + id, true);
+  for (const id of ["constraints", "follow-up", "fixed-actions"]) await assertVisible(page, "#" + id, true);
+  assert.equal(await page.locator("[data-supplement]:visible").count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.paintedSupplement), []);
   await timerAtLeast(page, 1);
   const readout = page.locator("#native-readout");
   await readout.click();
@@ -327,11 +384,17 @@ async function runHost(browser, host, popupUrl) {
   assert.deepEqual(await page.evaluate(() => window.opens), ["one"]);
 
   await readout.click();
-  await page.evaluate(path => window.enter(path, { mountDelay: 1200 }), problem("two"));
+  await page.evaluate(path => window.enter(path, { mountDelay: 1200, supplementDelay: 150 }), problem("two"));
   await assertVisible(page, "#difficulty", false);
   assert.equal(await readout.getAttribute("data-running"), "true");
   assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [["open", "one"], ["start", "one"]]);
   await valueIs(page, "two: Python3 template");
+  await assertVisible(page, "#hint-2", false);
+  await assertVisible(page, "#details", false);
+  await assertVisible(page, "#fixed-actions", true);
+  assert.equal(await page.locator("#description .overflow-y-auto").evaluate(pane =>
+    pane.getBoundingClientRect().bottom - pane.querySelector("[data-track-load]").getBoundingClientRect().bottom), 0);
+  assert.deepEqual(await page.evaluate(() => window.paintedSupplement), []);
   await timerAtLeast(page, 0);
   assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [
     ["open", "one"], ["start", "one"], ["reset", "two"], ["open", "two"], ["start", "two"],
@@ -345,7 +408,8 @@ async function runHost(browser, host, popupUrl) {
 
   await page.evaluate(path => window.enter(path, { reset: false }), problem("three"));
   await page.waitForSelector("#toolbar[data-problem='three']");
-  await page.locator("#code").press("End");
+  await page.locator("#code").press("ControlOrMeta+a");
+  await page.keyboard.press("ArrowRight");
   await page.keyboard.type(" typed early");
   await page.evaluate(() => window.addReset());
   await timerAtLeast(page, 1);
@@ -354,7 +418,8 @@ async function runHost(browser, host, popupUrl) {
 
   await page.evaluate(path => window.enter(path, { promptDelay: 700 }), problem("four"));
   await page.waitForFunction(() => window.opens.includes("four"));
-  await page.locator("#code").press("End");
+  await page.locator("#code").press("ControlOrMeta+a");
+  await page.keyboard.press("ArrowRight");
   await page.keyboard.insertText(" edited during confirmation");
   await page.locator("#confirm").waitFor();
   assert.equal(await page.locator("#code").inputValue(), "saved draft edited during confirmation");
