@@ -10,7 +10,7 @@ LC Zen Mode 是一个 Chrome 扩展，适用于 `leetcode.com` 和 `leetcode.cn`
 
 1. 在 Chrome 120 或更新版本中打开 `chrome://extensions/`。
 2. 打开「开发者模式」，点击「加载已解压的扩展程序」。
-3. 选择包含 `manifest.json` 的项目目录 `/Users/yepengfan/Developer/leetcode-practice-extension`。
+3. 选择克隆或解压后包含 `manifest.json` 的本地目录。
 4. 在任一站打开一道题。安装时已打开的题目页需要刷新。左下角会显示计时。
 
 扩展可直接加载，无需构建或安装 Node.js 依赖。
