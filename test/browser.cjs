@@ -23,6 +23,18 @@ function fixture(chinese) {
     + '<main id="workspace"></main><script>(' + function start(labels, chinese) {
       window.opens = [];
       window.resets = [];
+      window.paintedOverlays = [];
+      const watchOverlay = (element, name) => {
+        const sample = () => {
+          if (!element.isConnected) return;
+          if (Number(getComputedStyle(element).opacity) > 0) {
+            window.paintedOverlays.push(name);
+            return;
+          }
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      };
       const workspace = document.querySelector("#workspace");
       const slug = () => location.pathname.split("/")[2];
 
@@ -66,6 +78,7 @@ function fixture(chinese) {
               prompt.remove();
             };
             document.body.append(prompt);
+            watchOverlay(prompt, "reset:" + problem);
           }, delay);
         });
         toolbar.append(button);
@@ -144,11 +157,12 @@ function fixture(chinese) {
             native.inert = false;
             collapsed.hidden = true;
             expanded.hidden = expanded.inert = false;
-            setup.remove();
+          setTimeout(() => setup.remove(), 100);
             setRunning(true);
           };
           native.inert = true;
           document.body.append(setup);
+        watchOverlay(setup, "stopwatch:" + slug());
         };
         collapsed.onclick = native.querySelector("#native-more").onclick = openSetup;
         readout.onclick = () => setRunning(!running);
@@ -291,6 +305,8 @@ async function runHost(browser, host, popupUrl) {
   assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [["open", "one"], ["start", "one"]]);
   await valueIs(page, "one: Java template");
   for (const id of ["difficulty", "accepted", "rate"]) await assertVisible(page, "#" + id, false);
+  // The lone server-rendered badge keeps its row height until other badges mount.
+  assert.ok(await page.locator("#difficulty").evaluate(badge => badge.getBoundingClientRect().height > 0));
   for (const id of ["outside", "prose", "submissions"]) await assertVisible(page, "#" + id, true);
   await timerAtLeast(page, 1);
   const readout = page.locator("#native-readout");
@@ -312,6 +328,7 @@ async function runHost(browser, host, popupUrl) {
 
   await readout.click();
   await page.evaluate(path => window.enter(path, { mountDelay: 1200 }), problem("two"));
+  await assertVisible(page, "#difficulty", false);
   assert.equal(await readout.getAttribute("data-running"), "true");
   assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [["open", "one"], ["start", "one"]]);
   await valueIs(page, "two: Python3 template");
@@ -324,6 +341,7 @@ async function runHost(browser, host, popupUrl) {
     { problem: "one", language: "Java" },
     { problem: "two", language: "Python3" },
   ]);
+  assert.deepEqual(await page.evaluate(() => window.paintedOverlays), []);
 
   await page.evaluate(path => window.enter(path, { reset: false }), problem("three"));
   await page.waitForSelector("#toolbar[data-problem='three']");
@@ -340,6 +358,8 @@ async function runHost(browser, host, popupUrl) {
   await page.keyboard.insertText(" edited during confirmation");
   await page.locator("#confirm").waitFor();
   assert.equal(await page.locator("#code").inputValue(), "saved draft edited during confirmation");
+  assert.equal(await page.locator("#confirm").locator("..").evaluate(prompt =>
+    getComputedStyle(prompt).opacity), "1");
   await page.getByRole("button", { name: host.endsWith(".cn") ? "取消" : "Cancel" }).click();
   assert.equal(await page.evaluate(() => window.resets.length), 2);
 
@@ -366,6 +386,8 @@ async function runHost(browser, host, popupUrl) {
   await timerAtLeast(page, 0);
 
   await checkVisibilityPopup(browser, popupUrl, page, problem);
+  await page.locator("#native-more").click();
+  assert.equal(await page.locator("#stopwatch-setup").evaluate(dialog => getComputedStyle(dialog).opacity), "1");
   assert.deepEqual(errors, []);
   await page.close();
   console.log(host + " passed: native stopwatch, manual pause, late mount, SPA re-entry, browser history, scoped hiding, popup visibility and persistence, editor reset and input protection");

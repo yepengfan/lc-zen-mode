@@ -7,6 +7,7 @@
   const statementSelector = "[data-track-load='description_content'], [data-cy='question-content']";
   const difficultySelector = ".text-difficulty-easy, .text-difficulty-medium, .text-difficulty-hard, [diff]";
   const hiddenAttribute = "data-lc-zen-hidden";
+  const automaticOverlay = "data-lc-zen-automatic";
   const difficulties = /^(?:Easy|Medium|Hard|简单|中等|困难|簡單|困難)$/i;
   const acceptedLabel = /^(?:Accepted|通过数|通過數|通过次数|通过|通過|已通过)$/i;
   const rateLabel = /^(?:Acceptance Rate|接受率|通过率|通過率)$/i;
@@ -64,7 +65,7 @@
   }
 
   function hideStatementMetadata(visit) {
-    const hidden = new Set();
+    const hidden = new Map();
     const content = descriptionRoute() && Array.from(document.querySelectorAll(statementSelector)).find(visible);
     if (content) {
       let scope = content.closest("#description, [role='tabpanel']");
@@ -77,13 +78,14 @@
           scope = scope.parentElement;
         }
       }
-      if (scope && title) {
+      if (!title) return;
+      if (scope) {
         if (!visibility.showDifficulty) {
           for (const badge of scope.querySelectorAll(difficultySelector)) {
             if (!content.contains(badge) && difficulties.test(text(badge))
                 && (title.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING)
                 && (badge.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-              hidden.add(badge);
+              hidden.set(badge, "difficulty");
             }
           }
         }
@@ -102,7 +104,7 @@
             if (!tileText.startsWith(labelText)) break;
             const value = tileText.slice(labelText.length).trim();
             if (statValue.test(value)) {
-              hidden.add(tile);
+              hidden.set(tile, "");
               break;
             }
             if (value) break;
@@ -111,11 +113,12 @@
       }
     }
 
-    for (const element of visit.hidden) {
+    if (!content && descriptionRoute() && visit.needsTitle) return;
+    for (const element of visit.hidden.keys()) {
       if (!hidden.has(element)) element.removeAttribute(hiddenAttribute);
     }
-    for (const element of hidden) {
-      if (!element.hasAttribute(hiddenAttribute)) element.setAttribute(hiddenAttribute, "");
+    for (const [element, type] of hidden) {
+      if (element.getAttribute(hiddenAttribute) !== type) element.setAttribute(hiddenAttribute, type);
     }
     visit.hidden = hidden;
   }
@@ -139,7 +142,7 @@
         const button = Array.from(dialog.querySelectorAll(controls)).filter(button =>
           usable(button) && confirmLabel.test(text(button) || button.getAttribute("aria-label"))
         );
-        if (button.length === 1) return button[0];
+        if (button.length === 1) return { dialog, button: button[0] };
       }
     }
 
@@ -154,7 +157,7 @@
           usable(button) && confirmLabel.test(text(button) || button.getAttribute("aria-label"))
         );
         if (confirm.length === 1 && buttons.some(button => /^(?:Cancel|取消)$/i.test(text(button)))) {
-          return confirm[0];
+          return { dialog: node, button: confirm[0] };
         }
       }
     }
@@ -163,6 +166,13 @@
   function finishReset(visit) {
     visit.reset = "finished";
     clearTimeout(visit.retry);
+  }
+
+  function clickInAutomaticOverlay(dialog, button) {
+    // Keep native layout and transitions running, including portal exit animations.
+    dialog.setAttribute(automaticOverlay, "");
+    setTimeout(() => dialog.removeAttribute(automaticOverlay), confirmationMs);
+    button.click();
   }
 
   function updateReset(visit) {
@@ -178,7 +188,7 @@
       const confirm = resetConfirmation();
       if (confirm) {
         finishReset(visit);
-        confirm.click();
+        clickInAutomaticOverlay(confirm.dialog, confirm.button);
       }
       return;
     }
@@ -234,29 +244,33 @@
     if (visible(dialog) && dialog.getAttribute("role") === "dialog") return dialog;
   }
 
-  function updateStopwatch(visit) {
-    if (visit.stopwatchFinished || visit.reset === "confirming") return;
-    if (visit.needsTitle && !titleLink(document, visit.slug)) return;
+  function finishStopwatchMenu() {
+    if (!stopwatchMenu) return;
+    clearTimeout(stopwatchMenu.timeout);
+    stopwatchMenu = undefined;
+  }
 
-    const dialog = nativeStopwatchDialog();
-    if (dialog) {
-      const start = Array.from(dialog.querySelectorAll("button")).find(button =>
-        usable(button) && startStopwatchLabel.test(text(button)));
-      if (start) {
-        visit.stopwatchRoot = stopwatchMenu.root;
-        visit.stopwatchFinished = true;
-        stopwatchMenu = undefined;
-        start.click();
-      } else if (!stopwatchMenu.selected) {
-        // The stopwatch and countdown cards are sibling divs in LeetCode's setup dialog.
-        const card = dialog.querySelector(".fa-stopwatch")?.closest("div.cursor-pointer");
-        if (visible(card) && /^(?:Stopwatch|计时)$/.test(text(card))) {
-          stopwatchMenu.selected = true;
-          card.click();
-        }
+  function advanceStopwatchMenu(dialog) {
+    const start = Array.from(dialog.querySelectorAll("button")).find(button =>
+      usable(button) && startStopwatchLabel.test(text(button)));
+    if (start) {
+      visit.stopwatchRoot = stopwatchMenu.root;
+      visit.stopwatchFinished = true;
+      finishStopwatchMenu();
+      clickInAutomaticOverlay(dialog, start);
+    } else if (!stopwatchMenu.selected) {
+      // The stopwatch and countdown cards are sibling divs in LeetCode's setup dialog.
+      const card = dialog.querySelector(".fa-stopwatch")?.closest("div.cursor-pointer");
+      if (visible(card) && /^(?:Stopwatch|计时)$/.test(text(card))) {
+        stopwatchMenu.selected = true;
+        clickInAutomaticOverlay(dialog, card);
       }
-      return;
     }
+  }
+
+  function updateStopwatch(visit) {
+    if (visit.stopwatchFinished || visit.reset === "confirming" || stopwatchMenu) return;
+    if (visit.needsTitle && !titleLink(document, visit.slug)) return;
 
     const root = findStopwatch();
     if (!root) return;
@@ -271,8 +285,6 @@
       return;
     }
     if (!visit.stopwatchReady) return;
-
-    if (stopwatchMenu?.root === root) return;
 
     if (Array.from(document.querySelectorAll(dialogSelector)).some(visible)) return;
     const readout = root.querySelector(stopwatchReadout);
@@ -289,29 +301,37 @@
     if (!trigger) return;
     const id = trigger.closest("[aria-haspopup='dialog'][aria-controls]")?.getAttribute("aria-controls");
     if (!id) return;
-    stopwatchMenu = { root, id, selected: false };
+    const timeout = setTimeout(() => {
+      visit.stopwatchFinished = true;
+      finishStopwatchMenu();
+      schedule();
+    }, confirmationMs);
+    stopwatchMenu = { root, id, selected: false, timeout };
     trigger.click();
     schedule();
   }
 
-  function leave() {
+  function leave(retainMetadata = false) {
     if (!visit) return;
+    finishStopwatchMenu();
     clearTimeout(visit.retry);
     clearTimeout(visit.stopwatchRetry);
     observer.disconnect();
-    for (const element of visit.hidden) element.removeAttribute(hiddenAttribute);
+    if (!retainMetadata) {
+      for (const element of visit.hidden.keys()) element.removeAttribute(hiddenAttribute);
+    }
     visit = undefined;
   }
 
   function syncRoute() {
     const slug = route(location.pathname);
     if (slug === visit?.slug) return;
-    leave();
-    if (!nativeStopwatchDialog()) stopwatchMenu = undefined;
+    const retained = slug && descriptionRoute() && visit?.hidden;
+    leave(retained);
     if (!slug) return;
     // A document first opened on a listing can retain its DOM during SPA entry.
     const needsTitle = previouslyVisited || slug !== initialSlug;
-    visit = { slug, needsTitle, hidden: new Set(), reset: "waiting" };
+    visit = { slug, needsTitle, hidden: retained || new Map(), reset: "waiting" };
     previouslyVisited = true;
     observer.observe(document, {
       subtree: true,
@@ -330,12 +350,27 @@
       syncRoute();
       if (!visit || !document.body) return;
       hideStatementMetadata(visit);
-      if (!nativeStopwatchDialog()) updateReset(visit);
+      const dialog = nativeStopwatchDialog();
+      if (dialog) advanceStopwatchMenu(dialog);
+      else updateReset(visit);
       updateStopwatch(visit);
     });
   }
 
+  function advanceAutomaticDialogs() {
+    if (!visit || visit.slug !== route(location.pathname) || !document.body) return;
+    if (visit.reset === "confirming") updateReset(visit);
+    const dialog = nativeStopwatchDialog();
+    if (dialog) advanceStopwatchMenu(dialog);
+  }
+
   const observer = new MutationObserver(records => {
+    // A frame callback can run after the native overlay has already painted.
+    advanceAutomaticDialogs();
+    if (visit && records.some(record => Array.from(record.addedNodes).some(node =>
+      node.nodeType === Node.ELEMENT_NODE && (node.matches(statementSelector) || node.querySelector(statementSelector))))) {
+      refreshVisibility();
+    }
     if (!visit?.stopwatchFinished || records.some(record => !visit.stopwatchRoot?.contains(record.target))) schedule();
   });
 
@@ -369,17 +404,20 @@
     document.addEventListener(type, protectEdits, true);
   }
   document.addEventListener("click", event => {
-    if (!event.isTrusted || !visit || visit.stopwatchFinished) return;
-    if (!findStopwatch()?.contains(event.target) && !nativeStopwatchDialog()?.contains(event.target)) return;
+    if (!event.isTrusted || !visit) return;
+    const root = findStopwatch();
+    if (!root?.contains(event.target) && !nativeStopwatchDialog()?.contains(event.target)) return;
+    const id = root?.getAttribute("aria-controls");
+    if (id) document.getElementById(id)?.removeAttribute(automaticOverlay);
     visit.stopwatchFinished = true;
-    stopwatchMenu = undefined;
+    finishStopwatchMenu();
     schedule();
   }, true);
   navigation.addEventListener("currententrychange", () => {
     syncRoute();
     schedule();
   });
-  addEventListener("pagehide", leave);
+  addEventListener("pagehide", () => leave());
   addEventListener("pageshow", syncRoute);
   syncRoute();
 })();
