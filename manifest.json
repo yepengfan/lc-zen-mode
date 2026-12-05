@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "LC Zen Mode",
+  "version": "0.1.0",
+  "description": "Start LeetCode problems with a fresh code template, a timer, and fewer spoilers.",
+  "minimum_chrome_version": "120",
+  "content_scripts": [
+    {
+      "matches": ["https://leetcode.com/*", "https://leetcode.cn/*"],
+      "js": ["practice.js"],
+      "css": ["practice.css"],
+      "run_at": "document_start"
+    }
+  ]
+}
