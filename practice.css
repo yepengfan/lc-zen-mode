@@ -1,3 +1,12 @@
-[data-lc-zen-hidden] {
+[data-lc-zen-hidden]:not([data-lc-zen-hidden="difficulty"]:only-child) {
   display: none !important;
+}
+
+/* Preserve the server-rendered row height while the other badges load. */
+[data-lc-zen-hidden="difficulty"]:only-child {
+  visibility: hidden !important;
+}
+
+[data-lc-zen-automatic] {
+  opacity: 0 !important;
 }
