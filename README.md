@@ -1,23 +1,23 @@
 # LC Zen Mode
 
-LC Zen Mode 是一个 Chrome 扩展，适用于 `leetcode.com` 和 `leetcode.cn` 的做题工作区。
+LC Zen Mode is a Chrome extension for the problem-solving workspace on `leetcode.com` and `leetcode.cn`.
 
-- 每次进入一道题时，从零启动 LeetCode 工具栏自带的正计时。手动暂停后，切换同一题的标签页或语言不会重新启动计时。刷新、切换题目或离开后返回会重新计时。
-- 每次进入一道题时，使用 LeetCode 自带的重置功能恢复当前所选语言的模板。它会替换该语言的编辑器草稿。若你先开始与编辑器交互，本次访问会跳过自动重置。
-- 默认隐藏题面上的难度、通过次数和通过率。左键点击 Chrome 工具栏的 LC Zen Mode 图标，可独立恢复或隐藏每一项。选择保存在当前浏览器中，切题或刷新后仍然有效。
+- Each time you open a problem, LeetCode's built-in toolbar stopwatch starts counting up from zero. If you pause it manually, switching tabs within the same problem or changing the programming language leaves it paused. Refreshing the page, switching problems, or leaving and returning starts the stopwatch again from zero.
+- Each time you open a problem, the extension uses LeetCode's built-in reset feature to restore the starter code for the currently selected language. This replaces the editor draft for that language. If you interact with the editor before the reset, the extension skips it for that visit.
+- The extension hides the difficulty, number of accepted submissions, and acceptance rate in the problem description by default. Left-click the LC Zen Mode icon in the Chrome toolbar to show or hide each item independently. Your choices are saved in the current browser and persist when you switch problems or refresh the page.
 
-## 安装
+## Installation
 
-1. 在 Chrome 120 或更新版本中打开 `chrome://extensions/`。
-2. 打开「开发者模式」，点击「加载已解压的扩展程序」。
-3. 选择克隆或解压后包含 `manifest.json` 的本地目录。
-4. 在任一站打开一道题，查看网页顶部的 LeetCode 计时器。安装时已打开的题目页需要刷新。更新已加载的扩展时，先在 `chrome://extensions/` 重新加载扩展，再刷新题目页。
+1. Open `chrome://extensions/` in Chrome 120 or later.
+2. Turn on **Developer mode** and click **Load unpacked**.
+3. Select the local folder containing `manifest.json` from your clone or extracted archive.
+4. Open a problem on either site and check the LeetCode timer at the top of the page. Refresh any problem pages that were already open during installation. After updating the extension, reload it at `chrome://extensions/` first, then refresh the problem page.
 
-扩展可直接加载，无需构建或安装 Node.js 依赖。
+You can load the extension directly without a build step or Node.js dependencies.
 
-## 验证
+## Verification
 
-在项目目录运行以下命令。测试会在单独的临时 Chrome for Testing 配置中加载实际扩展，并用两个站点域名下的英文和中文模拟页面测试浏览器交互。
+Run these commands from the project directory. The tests load the actual extension in a separate, temporary Chrome for Testing profile and exercise browser interactions on mock English and Chinese pages served under the two site domains.
 
 ```sh
 npm ci
@@ -25,4 +25,4 @@ npx playwright install chromium --no-shell
 npm test
 ```
 
-浏览器测试覆盖原生正计时的启动、重新计时和手动暂停，题面显示开关的独立性及持久化，以及代码模板重置和输入保护。测试还覆盖延迟渲染、同题切换标签页和浏览器前进后退。
+The browser tests cover starting and restarting the built-in stopwatch, pausing it manually, toggling each problem detail independently and saving those settings, resetting the starter code, and protecting user input. They also cover delayed rendering, switching tabs within the same problem, and navigating backward and forward in the browser.
