@@ -1,0 +1,295 @@
+(() => {
+  "use strict";
+
+  const editorSelector = ".monaco-editor, .CodeMirror";
+  const controls = "button, [role='button']";
+  const dialogSelector = "[role='dialog'], [role='alertdialog'], [aria-modal='true'], .ant-modal-content, .ant-popconfirm";
+  const statementSelector = "[data-track-load='description_content'], [data-cy='question-content']";
+  const difficultySelector = ".text-difficulty-easy, .text-difficulty-medium, .text-difficulty-hard, [diff]";
+  const hiddenAttribute = "data-lc-zen-hidden";
+  const difficulties = /^(?:Easy|Medium|Hard|简单|中等|困难|簡單|困難)$/i;
+  const statLabel = /^(?:Accepted|Acceptance Rate|接受率|通过率|通過率|通过数|通過數|通过次数|通过|通過|已通过)$/i;
+  const statValue = /^[\d.,\s]+(?:[KMB万萬亿億%])?$/i;
+  const resetLabel = /^(?:Reset (?:code|editor|to default(?: code(?: definition)?)?)|(?:重置|恢复|還原|重設)(?:为|為|至)?(?:默认|初始|預設)?(?:代码(?:定义)?|程式碼|编辑器|模板)|初始化代码)[.!！。]?$/i;
+  const resetIcon = ".fa-arrow-rotate-left, [data-icon='arrow-rotate-left'], svg.lucide-rotate-ccw, path[d^='M40 224c-13.3 0-24-10.7-24-24V56'], path[d^='M5.725 9.255h2.843']";
+  const resetMessage = /(?:current code will be discarded|reset to the default code|您将放弃所有更改|放弃所有更改并初始化代码|初始化代码|將捨棄所有變更)/i;
+  const confirmLabel = /^(?:Confirm|Reset|OK|确认|确认重置|确定|确定重置|重置|初始化|確認|確定)$/i;
+  const settleMs = 300;
+  const confirmationMs = 2000;
+  const chinese = location.hostname === "leetcode.cn";
+  const initialSlug = route(location.pathname);
+
+  let visit;
+  let previouslyVisited = false;
+  let frame = 0;
+  let timerInterval = 0;
+  const timer = document.createElement("time");
+  timer.id = "lc-zen-timer";
+  timer.setAttribute("role", "timer");
+
+  function text(element) {
+    return element.textContent.trim().replace(/\s+/g, " ");
+  }
+
+  function route(path) {
+    return /^\/problems\/([^/]+)(?:\/(?:description|editorial|solutions|submissions)(?:\/.*)?)?\/?$/.exec(path)?.[1];
+  }
+
+  function descriptionRoute() {
+    return /^\/problems\/[^/]+(?:\/description)?\/?$/.test(location.pathname);
+  }
+
+  function visible(element) {
+    return element?.isConnected && element.getClientRects().length > 0
+      && getComputedStyle(element).visibility === "visible"
+      && !element.closest("[aria-hidden='true'], [inert]");
+  }
+
+  function usable(button) {
+    return visible(button) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
+  }
+
+  function titleLink(root, slug) {
+    return Array.from(root.querySelectorAll("a[href]")).find(link => {
+      const url = new URL(link.href, location.href);
+      return url.origin === location.origin && route(url.pathname) === slug
+        && /^\/problems\/[^/]+(?:\/description)?\/?$/.test(url.pathname)
+        && /^\d+[.．]\s*\S/.test(text(link)) && visible(link);
+    });
+  }
+
+  function hideStatementMetadata(visit) {
+    const hidden = new Set();
+    const content = descriptionRoute() && Array.from(document.querySelectorAll(statementSelector)).find(visible);
+    if (content) {
+      let scope = content.closest("#description, [role='tabpanel']");
+      let title = scope && titleLink(scope, visit.slug);
+      if (!title) {
+        scope = content.parentElement;
+        while (scope && scope !== document.body && !scope.querySelector(editorSelector)) {
+          title = titleLink(scope, visit.slug);
+          if (title) break;
+          scope = scope.parentElement;
+        }
+      }
+      if (scope && title) {
+        for (const badge of scope.querySelectorAll(difficultySelector)) {
+          if (!content.contains(badge) && difficulties.test(text(badge))
+              && (title.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING)
+              && (badge.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+            hidden.add(badge);
+          }
+        }
+
+        for (const label of scope.querySelectorAll("span, div, dt, p")) {
+          if (content.contains(label) || label.contains(content) || label.children.length
+              || !statLabel.test(text(label))
+              || !(content.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING)
+              || label.closest("details, [role='dialog'], [role='table'], table")) continue;
+
+          // Hide a complete label/value tile, leaving adjacent stats and prose alone.
+          for (let tile = label.parentElement; tile && tile !== scope && !tile.contains(content); tile = tile.parentElement) {
+            const value = text(tile).slice(text(label).length).trim();
+            if (!text(tile).startsWith(text(label))) break;
+            if (statValue.test(value)) {
+              hidden.add(tile);
+              break;
+            }
+            if (value) break;
+          }
+        }
+      }
+    }
+
+    for (const element of visit.hidden) {
+      if (!hidden.has(element)) element.removeAttribute(hiddenAttribute);
+    }
+    for (const element of hidden) {
+      if (!element.hasAttribute(hiddenAttribute)) element.setAttribute(hiddenAttribute, "");
+    }
+    visit.hidden = hidden;
+  }
+
+  function findResetControl() {
+    const panel = document.querySelector("#editor");
+    if (!panel) return;
+    const editors = Array.from(panel.querySelectorAll(editorSelector)).filter(visible);
+    if (editors.length !== 1) return;
+    const button = Array.from(panel.querySelectorAll(controls)).find(button =>
+      usable(button) && (button.querySelector(resetIcon) || [
+        button.getAttribute("aria-label"), button.title, button.getAttribute("data-tooltip"), text(button),
+      ].some(label => label && resetLabel.test(label.trim())))
+    );
+    if (button) return { editor: editors[0], button };
+  }
+
+  function resetConfirmation() {
+    for (const dialog of document.querySelectorAll(dialogSelector)) {
+      if (visible(dialog) && resetMessage.test(text(dialog))) {
+        const button = Array.from(dialog.querySelectorAll(controls)).filter(button =>
+          usable(button) && confirmLabel.test(text(button) || button.getAttribute("aria-label"))
+        );
+        if (button.length === 1) return button[0];
+      }
+    }
+
+    // Some layouts render the localized reset prompt in a portal without a dialog role.
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (!resetMessage.test(walker.currentNode.nodeValue)) continue;
+      for (let node = walker.currentNode.parentElement; node && node !== document.body; node = node.parentElement) {
+        if (!visible(node) || text(node).length > 420) break;
+        const buttons = Array.from(node.querySelectorAll(controls));
+        const confirm = buttons.filter(button =>
+          usable(button) && confirmLabel.test(text(button) || button.getAttribute("aria-label"))
+        );
+        if (confirm.length === 1 && buttons.some(button => /^(?:Cancel|取消)$/i.test(text(button)))) {
+          return confirm[0];
+        }
+      }
+    }
+  }
+
+  function finishReset(visit) {
+    visit.reset = "finished";
+    clearTimeout(visit.retry);
+  }
+
+  function updateReset(visit) {
+    if (visit.reset === "finished") return;
+    const now = performance.now();
+
+    if (visit.reset === "confirming") {
+      if (now >= visit.confirmBy || !visit.editor.isConnected
+          || visit.attemptPath !== location.pathname) {
+        finishReset(visit);
+        return;
+      }
+      const confirm = resetConfirmation();
+      if (confirm) {
+        finishReset(visit);
+        confirm.click();
+      }
+      return;
+    }
+
+    // When the URL changes before React swaps panels, wait for the new
+    // statement before touching the editor. An initial document has no old panel.
+    if (visit.needsTitle && !titleLink(document, visit.slug)) return;
+    const control = findResetControl();
+    if (!control) {
+      visit.button = null;
+      return;
+    }
+    if (control.editor === document.activeElement || control.editor.contains(document.activeElement)) {
+      finishReset(visit);
+      return;
+    }
+    if (visit.button !== control.button || visit.editor !== control.editor || visit.readyPath !== location.pathname) {
+      visit.button = control.button;
+      visit.editor = control.editor;
+      visit.readyPath = location.pathname;
+      visit.readyAt = now + settleMs;
+      clearTimeout(visit.retry);
+      visit.retry = setTimeout(schedule, settleMs);
+      return;
+    }
+    if (now < visit.readyAt) {
+      clearTimeout(visit.retry);
+      visit.retry = setTimeout(schedule, visit.readyAt - now + 1);
+      return;
+    }
+    if (Array.from(document.querySelectorAll(dialogSelector)).some(visible) || resetConfirmation()) {
+      finishReset(visit);
+      return;
+    }
+
+    visit.reset = "confirming";
+    visit.attemptPath = location.pathname;
+    visit.confirmBy = now + confirmationMs;
+    visit.retry = setTimeout(schedule, confirmationMs);
+    control.button.click();
+    schedule();
+  }
+
+  function updateTimer() {
+    if (!visit || !document.body) return;
+    if (!timer.isConnected) {
+      if (!document.querySelector("#editor, " + statementSelector)) return;
+      document.body.append(timer);
+    }
+    const seconds = Math.floor((performance.now() - visit.started) / 1000);
+    const parts = [Math.floor(seconds / 60) % 60, seconds % 60];
+    if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
+    const label = parts.map(part => String(part).padStart(2, "0")).join(":");
+    if (timer.textContent !== label) {
+      timer.textContent = label;
+      timer.dateTime = "PT" + seconds + "S";
+      timer.setAttribute("aria-label", chinese ? "已用时间 " + label : "Elapsed time " + label);
+    }
+  }
+
+  function leave() {
+    if (!visit) return;
+    clearTimeout(visit.retry);
+    clearInterval(timerInterval);
+    observer.disconnect();
+    for (const element of visit.hidden) element.removeAttribute(hiddenAttribute);
+    visit = undefined;
+    timer.remove();
+  }
+
+  function syncRoute() {
+    const slug = route(location.pathname);
+    if (slug === visit?.slug) return;
+    leave();
+    if (!slug) return;
+    // A document first opened on a listing can retain its DOM during SPA entry.
+    const needsTitle = previouslyVisited || slug !== initialSlug;
+    visit = { slug, needsTitle, started: performance.now(), hidden: new Set(), reset: "waiting" };
+    previouslyVisited = true;
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["disabled", "aria-disabled", "aria-label", "aria-hidden", "class", "hidden", "href", "id", "role", "title"],
+    });
+    updateTimer();
+    timerInterval = setInterval(updateTimer, 250);
+    schedule();
+  }
+
+  function schedule() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      syncRoute();
+      if (!visit || !document.body) return;
+      updateTimer();
+      hideStatementMetadata(visit);
+      updateReset(visit);
+    });
+  }
+
+  const observer = new MutationObserver(records => {
+    if (records.some(record => !timer.contains(record.target))) schedule();
+  });
+
+  function protectEdits(event) {
+    if (!event.isTrusted || !event.target.closest?.(editorSelector)) return;
+    syncRoute();
+    if (visit) finishReset(visit);
+  }
+
+  for (const type of ["pointerdown", "keydown", "beforeinput", "compositionstart", "paste", "cut", "drop"]) {
+    document.addEventListener(type, protectEdits, true);
+  }
+  navigation.addEventListener("currententrychange", () => {
+    syncRoute();
+    schedule();
+  });
+  addEventListener("pagehide", leave);
+  addEventListener("pageshow", syncRoute);
+  syncRoute();
+})();

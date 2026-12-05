@@ -1,0 +1,11 @@
+{
+  "name": "lc-zen-mode",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "node test/browser.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
