@@ -2,17 +2,22 @@
 
 Start each LeetCode problem with fresh starter code, a running timer, and fewer distractions. LC Zen Mode is a Chrome extension for `leetcode.com` and `leetcode.cn`.
 
-[Install locally](#install-locally)
+[**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lc-zen-mode/oeiiofdiljmlngflcnjbddkgimnpenen) · [Install locally](#install-locally)
 
-![Two Sum with LC Zen Mode enabled, showing the problem statement, a running stopwatch, and fresh C++ starter code](store/01-focused-problem.png)
+**Save any drafts you want to keep before opening a problem.** LC Zen Mode restores LeetCode's starter code for the selected language on each visit.
 
-*LC Zen Mode in action on Two Sum, with difficulty and submission stats hidden.*
+![LeetCode Two Sum with a running native stopwatch, fresh C++ starter code, and only the Description tab visible in the problem pane](docs/images/focused-problem.png)
+
+*Two Sum in LC Zen Mode 0.1.1. The native stopwatch is running, and the Editorial, Solutions, and Submissions tabs are hidden by default.*
 
 ## Choose what you see
 
 <table>
   <tr>
-    <td width="55%" valign="top"><img src="store/02-visibility-controls.png" alt="Chrome toolbar popup with separate switches for difficulty, accepted count, acceptance rate, and the supplemental section"></td>
+    <td valign="top">
+      <img src="docs/images/popup-controls.png" width="276" alt="LC Zen Mode popup with Show Solutions off, Show Submissions on, and Countdown selected with 35 minutes">
+      <p><em>The popup with Submissions enabled independently and a 35-minute countdown selected.</em></p>
+    </td>
     <td valign="top">
       <p>Click the LC Zen Mode icon in the Chrome toolbar to show or hide difficulty, accepted count, and acceptance rate independently.</p>
       <p><strong>Show supplemental section</strong> restores the content below the statement, including the interview poll, topics, companies, hints, similar problems, discussion, contributors, and the statement footer. The statement, constraints, follow-ups, and fixed action toolbar stay visible.</p>
@@ -27,8 +32,6 @@ Start each LeetCode problem with fresh starter code, a running timer, and fewer 
 - **Starter code.** On each visit, LC Zen Mode uses LeetCode's reset control to restore the starter code for the currently selected language. If you interact with the editor before the reset runs, it skips the reset for that visit.
 
 ## Install locally
-
-**Before opening your first problem, save any draft you want to keep.** The extension replaces the editor draft for the currently selected language with LeetCode's starter code each time you open a problem.
 
 1. In Chrome 120 or later, open `chrome://extensions/` and turn on **Developer mode**.
 2. Click **Load unpacked** and choose the folder containing [`manifest.json`](manifest.json) from your clone or extracted archive.
