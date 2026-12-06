@@ -13,6 +13,8 @@ The dedicated pool's only provider matches the [manual release workflow in PR #8
 
 ## Plan and approve
 
+Before planning, confirm that the billing account is denominated in AUD and that the Terraform quota project has the Cloud Billing Budget API (`billingbudgets.googleapis.com`) enabled. If you provision the quota project with the separate bootstrap root, check this API alongside the other prerequisites above. The release operator also needs `billing.accounts.get` and permission to create, read, update and delete budgets on the billing account, such as Billing Account Costs Manager. [Budget API setup](https://docs.cloud.google.com/billing/docs/how-to/budget-api-setup) and [Budget API permissions](https://docs.cloud.google.com/billing/docs/how-to/budget-api-access-control).
+
 Use Terraform 1.14 or later and work from `infra/release`. Keep real project, billing, parent and bucket identifiers in private local input files. Keep credentials in ADC, and restrict access to Terraform state and saved plans because they can include private values. Use `release.tfvars` and `release.tfbackend`, which are ignored by Git. The values below are placeholders.
 
 ```hcl
@@ -40,6 +42,16 @@ terraform plan -input=false -var-file=release.tfvars -out=release.tfplan
 
 Have the repository owner review the plan and explicitly approve the infrastructure change before the bootstrap operator applies the saved plan. For the initial rollout, expect only creates for the fresh project. Check the project ID, parent, billing account, provider condition and service-account IAM grant before approval. If an API is still propagating after initial project creation, generate a fresh plan using the same backend and have it reviewed before retrying.
 
+The release project budget is part of the same apply. Its sole project filter uses the release project number, which becomes known when Terraform creates the project and links billing. For an existing release project, use its existing state and review the plan for the budget addition. Account-wide budget policy lives in `infra-foundation`.
+
+## Check month-to-date release spend
+
+The budget tracks actual calendar-month spend across all release-project services with all credits included. It emails the billing account's existing Billing Account Administrators and Billing Account Users when actual spend reaches 100% of AUD 0.50. Billing data may arrive after usage, and services continue to run regardless of the alert. [Cloud Billing budgets and alerts](https://docs.cloud.google.com/billing/docs/how-to/budgets).
+
+1. In Google Cloud Console, open **Billing** for the release project's billing account and go to **Budgets & alerts**.
+2. Find **LC Zen Mode release project monthly spend** and click its spend progress bar to open the report with the budget filters.
+3. Confirm the report uses the current month's **Charge period**, with only the release project selected and all credits included. Read **Actual cost-to-date**. You can also set these filters directly under **Billing > Reports**. [View a budget in Billing Reports](https://docs.cloud.google.com/billing/docs/how-to/reports/budget-in-reports).
+
 ## Connect the release workflow after the approved apply
 
 1. Open the existing publisher in the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole). Under **Account**, use `terraform output -raw cws_service_account` to replace the linked service account. Chrome supports one service account per publisher, and the link covers items owned by that publisher. [Chrome service account setup](https://developer.chrome.com/docs/webstore/service-accounts)
@@ -57,4 +69,4 @@ terraform validate
 terraform test
 ```
 
-The test runs a plan with a mocked Google provider. A live plan is still needed to check the chosen backend, billing access, project permissions and organization policy. The mock cannot verify OIDC token exchange or Chrome publisher access.
+The tests use mocked Google provider plans to verify the release identity, budget scope and alert settings, and rejection of a non-AUD billing account. A live plan is still needed to check the chosen backend, billing access, project permissions and organization policy. The mocks cannot verify email delivery, OIDC token exchange or Chrome publisher access.
