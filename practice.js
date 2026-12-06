@@ -31,7 +31,7 @@
   const initialSlug = route(location.pathname);
   const defaults = {
     showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false,
-    showSolutions: false, showSubmissions: false, timerMode: "stopwatch", countdownMinutes: 25,
+    showSolutions: false, showSubmissions: false, autoStartTimer: true, timerMode: "stopwatch", countdownMinutes: 25,
   };
   const preferences = { ...defaults };
   const preferenceKeys = Object.keys(preferences);
@@ -351,7 +351,7 @@
   }
 
   function updateStopwatch(visit) {
-    if (!visit.timer || visit.stopwatchFinished || visit.reset === "confirming" || stopwatchMenu) return;
+    if (!visit.timer?.autoStart || visit.stopwatchFinished || visit.reset === "confirming" || stopwatchMenu) return;
     if (visit.needsTitle && !titleLink(document, visit.slug)) return;
 
     const root = findStopwatch();
@@ -471,14 +471,20 @@
   }
 
   function refreshTimerPreferences() {
-    const { timerMode, countdownMinutes } = preferences;
+    const { autoStartTimer, timerMode, countdownMinutes } = preferences;
     timerPreferences = {
+      autoStart: autoStartTimer,
       mode: timerMode === "countdown" ? countdownMode : stopwatchMode,
       minutes: Number.isInteger(countdownMinutes) && countdownMinutes >= 1 && countdownMinutes <= 600 ? countdownMinutes : 25,
     };
     if (visit && !visit.timer) {
       visit.timer = timerPreferences;
       schedule();
+    } else if (visit && !autoStartTimer) {
+      // Cancel pending automation without touching the native clock. Re-enabling applies on the next visit.
+      visit.stopwatchFinished = true;
+      clearTimeout(visit.stopwatchRetry);
+      finishStopwatchMenu();
     }
   }
 

@@ -1,6 +1,6 @@
 # <img src="icons/icon-32.png" width="32" height="32" alt=""> LC Zen Mode
 
-Start each LeetCode problem with fresh starter code, a running timer, and fewer distractions. LC Zen Mode is a Chrome extension for `leetcode.com` and `leetcode.cn`.
+Start each LeetCode problem with fresh starter code, an optional auto-start timer, and fewer distractions. LC Zen Mode is a Chrome extension for `leetcode.com` and `leetcode.cn`.
 
 [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lc-zen-mode/oeiiofdiljmlngflcnjbddkgimnpenen) · [Install locally](#install-locally)
 
@@ -8,15 +8,15 @@ Start each LeetCode problem with fresh starter code, a running timer, and fewer 
 
 ![LeetCode Two Sum with a running native stopwatch, fresh C++ starter code, and only the Description tab visible in the problem pane](docs/images/focused-problem.png)
 
-*Two Sum in LC Zen Mode 0.1.1. The native stopwatch is running, and the Editorial, Solutions, and Submissions tabs are hidden by default.*
+*Two Sum with the default settings. The native stopwatch is running, and the Editorial, Solutions, and Submissions tabs are hidden.*
 
 ## Choose what you see
 
 <table>
   <tr>
     <td valign="top">
-      <img src="docs/images/popup-controls.png" width="276" alt="LC Zen Mode popup with Show Solutions off, Show Submissions on, and Countdown selected with 35 minutes">
-      <p><em>The popup with Submissions enabled independently and a 35-minute countdown selected.</em></p>
+      <img src="docs/images/popup-controls.png" width="276" alt="LC Zen Mode popup with Show Submissions and Auto-start timer on, and Countdown set to 25 minutes">
+      <p><em>Submissions and Auto-start timer are on, with Countdown set to the default 25 minutes.</em></p>
     </td>
     <td valign="top">
       <p>Click the LC Zen Mode icon in the Chrome toolbar to show or hide difficulty, accepted count, and acceptance rate independently.</p>
@@ -28,7 +28,7 @@ Start each LeetCode problem with fresh starter code, a running timer, and fewer 
 
 ## How problem visits work
 
-- **Timer.** LeetCode's built-in stopwatch starts from zero by default. Choose **Countdown** and enter 1 to 600 minutes in the popup to start the native countdown on your next problem visit. The extension remembers your mode and duration. Changing preferences, switching tabs within a problem, or changing languages leaves the current timer as it is. Opening or refreshing a problem starts a new visit.
+- **Timer.** **Auto-start timer** is on by default, including after upgrading from earlier versions. The extension starts LeetCode's native stopwatch from zero on each problem visit by default. To use the native countdown, choose **Countdown** and enter 1 to 600 minutes. Turn auto-start off to operate the timer manually. The extension remembers your mode and duration. Changing timer preferences leaves the current clock as it is and opening or refreshing a problem applies the saved settings. Switching tabs within a problem or changing languages leaves the clock as it is.
 - **Starter code.** On each visit, LC Zen Mode uses LeetCode's reset control to restore the starter code for the currently selected language. If you interact with the editor before the reset runs, it skips the reset for that visit.
 
 ## Install locally
@@ -51,7 +51,7 @@ npx playwright install chromium --no-shell
 npm test
 ```
 
-The browser tests cover starting the built-in stopwatch and a custom countdown, preserving a paused timer, saved popup preferences, independent tab visibility with Run and Submit available, native supplemental controls, and editor reset and input protection. They also cover delayed rendering, switching tabs within the same problem, and navigating backward and forward in the browser.
+The browser tests cover starting the built-in stopwatch and a custom countdown, default and saved auto-start settings, manual timing with auto-start disabled, and preserving the current clock when settings change. They also exercise independent tab visibility with Run and Submit available, native supplemental controls, editor reset and input protection, delayed rendering, switching tabs within the same problem, and browser history navigation.
 
 </details>
 
