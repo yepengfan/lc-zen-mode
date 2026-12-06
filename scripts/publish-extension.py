@@ -28,6 +28,7 @@ def api(url, token, *, operation, method="GET", data=None, content_type="applica
         with urlopen(request, timeout=60) as response:
             return json.load(response)
     except HTTPError as error:
+        error.close()
         raise RuntimeError(f"{operation} returned HTTP {error.code}") from None
     except (URLError, TimeoutError):
         raise RuntimeError(f"{operation} could not reach the API") from None
@@ -39,6 +40,7 @@ def publish(zip_path):
     with ZipFile(zip_path) as archive:
         version = json.loads(archive.read("manifest.json"))["version"]
     tag = f"v{version}"
+    full_ref = f"refs/tags/{tag}"
     sha = os.environ["GITHUB_SHA"]
     repository = os.environ["GITHUB_REPOSITORY"]
     gh_token = os.environ["GH_TOKEN"]
@@ -63,9 +65,16 @@ def publish(zip_path):
     def cws(path, **options):
         return api(f"{store}/{path}", cws_token, operation=f"Chrome Web Store {path.rsplit(':', 1)[1]}", **options)
 
-    def tag_ref():
+    def tag_exists():
         refs = gh(f"git/matching-refs/tags/{tag}")
-        return next((ref["object"] for ref in refs if ref["ref"] == f"refs/tags/{tag}"), None)
+        target = next((ref["object"] for ref in refs if ref["ref"] == full_ref), None)
+        if target is None:
+            return False
+        while target["type"] == "tag":
+            target = gh(f"git/tags/{target['sha']}")["object"]
+        if target["type"] != "commit" or target["sha"] != sha:
+            raise RuntimeError(f"Tag {tag} points to a different commit. Inspect it before retrying.")
+        return True
 
     # Listing releases with the workflow token also finds drafts, which the
     # release-by-tag endpoint only exposes after publication.
@@ -78,7 +87,7 @@ def publish(zip_path):
     if len(matches) > 1:
         raise RuntimeError(f"Multiple GitHub releases for {tag}. Inspect them before retrying.")
     release = matches[0] if matches else None
-    ref = tag_ref()
+    has_tag = tag_exists()
     has_asset = False
     upload_confirmed = False
     if release:
@@ -94,13 +103,10 @@ def publish(zip_path):
         if assets and not has_asset:
             raise RuntimeError(f"GitHub release {tag} has an unexpected asset. Inspect the release before retrying.")
         if not release["draft"]:
-            if not (ref and ref["type"] == "commit" and ref["sha"] == sha and has_asset and upload_confirmed):
+            if not (has_tag and has_asset and upload_confirmed):
                 raise RuntimeError(f"Published GitHub release {tag} has an unexpected tag or asset.")
             print(f"GitHub release {tag} already contains the verified ZIP.")
             return
-    if ref:
-        raise RuntimeError(f"Tag {tag} already exists. Inspect it before retrying.")
-
     status = cws(f"{item}:fetchStatus")
     if status.get("itemId") != item_id:
         raise RuntimeError("Chrome Web Store returned a different item ID.")
@@ -158,11 +164,16 @@ def publish(zip_path):
             raise RuntimeError("Unexpected Chrome Web Store submission response. Inspect the dashboard before retrying.")
         print(f"Chrome Web Store submission state: {submission['state']}")
 
-    if tag_ref():
-        raise RuntimeError(f"Tag {tag} appeared during publishing. Inspect it before retrying.")
-    public_release = gh(release_path, method="PATCH", data={"draft": False})
-    ref = tag_ref()
-    if public_release["draft"] or not (ref and ref["type"] == "commit" and ref["sha"] == sha):
+    # Publishing a draft can retain GitHub's placeholder tag. Create the exact
+    # ref first with the create-only endpoint, then name it in the release update.
+    if not tag_exists():
+        gh("git/refs", method="POST", data={"ref": full_ref, "sha": sha})
+        if not tag_exists():
+            raise RuntimeError(f"GitHub did not confirm the expected tag {tag}.")
+    public_release = gh(release_path, method="PATCH", data={
+        "tag_name": tag, "target_commitish": sha, "draft": False,
+    })
+    if public_release["draft"] or public_release["tag_name"] != tag or not tag_exists():
         raise RuntimeError(f"GitHub did not confirm the public release and expected tag {tag}.")
     print(f"Published GitHub release {tag} with the verified ZIP.")
 
