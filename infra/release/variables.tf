@@ -38,6 +38,29 @@ variable "billing_account" {
   sensitive   = true
 }
 
+variable "state_operator_email" {
+  description = "Approved human Terraform operator's Google account email for bucket and backend access."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[^@[:space:]:]+@[^@[:space:]:]+\\.[^@[:space:]:]+$", var.state_operator_email)) && !endswith(lower(var.state_operator_email), ".gserviceaccount.com")
+    error_message = "Provide the approved Google user account email."
+  }
+}
+
+variable "state_bucket_location" {
+  description = "GCS location approved for storing Terraform state."
+  type        = string
+  default     = "AUSTRALIA-SOUTHEAST1"
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.state_bucket_location) != ""
+    error_message = "Choose an approved GCS location for state."
+  }
+}
+
 variable "github_owner_id" {
   description = "Numeric GitHub owner ID from the lc-zen-mode repository API, also used for RELEASE_OWNER_ID."
   type        = string

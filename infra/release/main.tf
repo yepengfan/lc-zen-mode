@@ -1,14 +1,21 @@
 resource "google_project" "release" {
-  name                = "LC Zen Mode releases"
-  project_id          = var.project_id
-  billing_account     = var.billing_account
-  org_id              = try(regex("^organizations/([0-9]+)$", var.project_parent)[0], null)
-  folder_id           = try(regex("^folders/[0-9]+$", var.project_parent), null)
-  auto_create_network = false
-  deletion_policy     = "PREVENT"
+  name            = "LC Zen Mode releases"
+  project_id      = var.project_id
+  billing_account = var.billing_account
+  org_id          = try(regex("^organizations/([0-9]+)$", var.project_parent)[0], null)
+  folder_id       = try(regex("^folders/[0-9]+$", var.project_parent), null)
+  deletion_policy = "PREVENT"
 
   lifecycle {
     prevent_destroy = true
+
+    postcondition {
+      condition = (
+        var.project_parent != null ||
+        ((self.org_id == null || self.org_id == "") && (self.folder_id == null || self.folder_id == ""))
+      )
+      error_message = "The release project unexpectedly has a parent. Review inherited access before provisioning further."
+    }
   }
 }
 
@@ -18,6 +25,7 @@ resource "google_project_service" "release" {
     "cloudresourcemanager.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
+    "storage.googleapis.com",
     "sts.googleapis.com",
   ])
 

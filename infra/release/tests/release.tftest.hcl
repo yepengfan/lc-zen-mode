@@ -27,6 +27,7 @@ variables {
   billing_account      = "000000-000000-000000"
   github_owner_id      = "12345"
   github_repository_id = "67890"
+  state_operator_email = "operator@example.com"
 }
 
 run "release_identity" {
@@ -41,10 +42,37 @@ run "release_identity" {
         "cloudresourcemanager.googleapis.com",
         "iam.googleapis.com",
         "iamcredentials.googleapis.com",
+        "storage.googleapis.com",
         "sts.googleapis.com",
       ])
     )
     error_message = "The new protected project must contain the expected release APIs."
+  }
+
+  assert {
+    condition = (
+      google_storage_bucket.release_state.project == google_project.release.project_id &&
+      google_storage_bucket.release_state.name == "${var.project_id}-tfstate" &&
+      google_storage_bucket.release_state.location == "AUSTRALIA-SOUTHEAST1" &&
+      google_storage_bucket.release_state.uniform_bucket_level_access &&
+      google_storage_bucket.release_state.public_access_prevention == "enforced" &&
+      google_storage_bucket.release_state.versioning[0].enabled &&
+      google_storage_bucket.release_state.soft_delete_policy[0].retention_duration_seconds == 604800 &&
+      !google_storage_bucket.release_state.force_destroy &&
+      output.release_state_bucket == google_storage_bucket.release_state.name
+    )
+    error_message = "Release state needs a dedicated private, versioned bucket in the managed release project."
+  }
+
+  assert {
+    condition = (
+      google_storage_bucket_iam_policy.release_state.bucket == google_storage_bucket.release_state.name &&
+      jsondecode(google_storage_bucket_iam_policy.release_state.policy_data).bindings == jsondecode(jsonencode([
+        { role = "roles/storage.legacyBucketOwner", members = ["user:operator@example.com"] },
+        { role = "roles/storage.objectUser", members = ["user:operator@example.com"] },
+      ]))
+    )
+    error_message = "The authoritative bucket policy must grant direct access only to the approved operator."
   }
 
   assert {
