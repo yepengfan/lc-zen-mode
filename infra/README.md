@@ -7,10 +7,10 @@ The manual release workflow and release Terraform root are on `main`. The bootst
 ```mermaid
 flowchart TB
     owner([Repository owner])
-    system["LC Zen Mode release automation<br/>Provisions identity and publishes<br/>approved extension releases"]
-    github["GitHub<br/>Actions, OIDC and Releases"]
-    cloud["Google Cloud<br/>Projects, IAM and Cloud Storage"]
-    store["Chrome Web Store<br/>Publisher dashboard and API"]
+    system["LC Zen Mode<br/>Release automation"]
+    github["GitHub<br/>Actions, OIDC, Releases"]
+    cloud["Google Cloud<br/>Projects, IAM, Storage"]
+    store["Chrome Web Store<br/>Dashboard and API"]
 
     owner -->|Approves provisioning<br/>Dispatches and approves releases| system
     system -->|Runs workflows<br/>Publishes releases and tags| github
@@ -40,7 +40,7 @@ flowchart TB
     end
 
     subgraph cloud[Google Cloud]
-        state[("Private GCS bucket<br/>Separate state prefixes")]
+        state[("Bootstrap project<br/>Private GCS bucket")]
         identity["Release project<br/>Federation and<br/>service account"]
     end
 
@@ -57,4 +57,4 @@ flowchart TB
     publish -->|Uploads ZIP<br/>Submits for review| store
 ```
 
-Terraform starts with local bootstrap state and migrates it to GCS after the bucket is created. The publishing job reads its connection settings from the protected GitHub environment and has no access to Terraform state. The owner links the release service account in the Chrome Web Store Publisher Dashboard before using the workflow.
+Terraform starts with local bootstrap state and migrates it to GCS after the bucket is created. The bootstrap and release roots use separate state prefixes. The publishing job reads its connection settings from the protected GitHub environment and has no access to Terraform state. The owner links the release service account in the Chrome Web Store Publisher Dashboard before using the workflow.
