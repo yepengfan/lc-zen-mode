@@ -146,6 +146,10 @@ def publish(zip_path):
                     break
                 time.sleep(10)
                 state = cws(f"{item}:fetchStatus").get("lastAsyncUploadState")
+            if state == "IN_PROGRESS":
+                raise RuntimeError("Chrome Web Store is still processing the upload. Wait before retrying.")
+            if state == "FAILED":
+                raise RuntimeError("Chrome Web Store rejected the upload. Inspect the dashboard before retrying.")
             if state != "SUCCEEDED":
                 raise RuntimeError("Chrome Web Store did not confirm the upload. Inspect the dashboard before retrying.")
             gh(release_path, method="PATCH", data={"body": body + UPLOAD_CONFIRMED})
