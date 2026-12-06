@@ -1,6 +1,6 @@
 # LC Zen Mode privacy policy
 
-This policy applies to version 0.1.0 of the LC Zen Mode Chrome extension.
+This policy applies to versions 0.1.0 and 0.1.1 of the LC Zen Mode Chrome extension.
 
 ## LeetCode page access
 
