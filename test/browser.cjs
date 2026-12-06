@@ -224,6 +224,7 @@ function fixture(chinese) {
             + names.toggle + '</div><div class="cursor-pointer"><svg class="fa-timer"></svg>' + names.countdown
             + ' <input type="number" value="01"><input type="number" value="00"></div><button></button>';
           const start = setup.querySelector("button");
+          start.disabled = location.search.includes("delayTimerStart=1");
           const fields = [...setup.querySelectorAll("input")];
           let configured = [1, 0];
           fields.forEach((field, index) => {
@@ -334,7 +335,7 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
     for (const [index, selector] of parts.entries()) await assertVisible(page, selector, enabled.includes(index));
   };
   try {
-    assert.equal(await popup.getByRole("switch").count(), 6);
+    assert.equal(await popup.getByRole("switch").count(), 7);
     for (const [index, label] of labels.entries()) {
       assert.equal(await item(label).isChecked(), false);
       await item(label).focus();
@@ -423,7 +424,8 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
 
 async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
   const popup = await browser.newPage();
-  const mode = popup.getByLabel("Start each visit with");
+  const autoStart = popup.getByRole("switch", { name: "Auto-start timer" });
+  const mode = popup.getByLabel("Timer mode");
   const minutes = popup.getByLabel("Countdown minutes");
   const readout = page.locator("#native-readout");
   const waitForPreference = async (key, value) => popup.waitForFunction(async ({ key, value }) =>
@@ -431,13 +433,22 @@ async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
   try {
     await popup.goto(popupUrl);
     await popup.locator("#timerMode:enabled").waitFor();
+    assert.equal(await autoStart.isChecked(), true);
+    assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get("autoStartTimer")), {});
     assert.equal(await mode.inputValue(), "stopwatch");
     assert.equal(await minutes.isVisible(), false);
     await mode.selectOption("countdown");
     await minutes.waitFor();
     assert.equal(await minutes.inputValue(), "25");
     await minutes.fill("75");
+    await waitForPreference("timerMode", "countdown");
     await waitForPreference("countdownMinutes", 75);
+
+    await popup.reload();
+    await popup.locator("#timerMode:enabled").waitFor();
+    assert.equal(await autoStart.isChecked(), true);
+    assert.equal(await mode.inputValue(), "countdown");
+    assert.equal(await minutes.inputValue(), "75");
 
     await page.goto(origin + problem("countdown"));
     await page.waitForFunction(() => window.stopwatchEvents.some(([action]) => action === "countdown"));
@@ -481,8 +492,67 @@ async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
     await page.waitForFunction(() => window.stopwatchEvents.some(([action, slug]) => action === "start" && slug === "next-stopwatch"));
     await timerAtLeast(page, 1);
     assert.deepEqual(await page.evaluate(() => window.paintedOverlays), []);
+
+    await autoStart.uncheck();
+    await waitForPreference("autoStartTimer", false);
+    await timerAtLeast(page, 2);
+    assert.deepEqual((await page.evaluate(() => window.stopwatchEvents)).at(-1), ["start", "next-stopwatch"]);
+
+    await page.goto(origin + problem("off-stopwatch"));
+    const toggle = page.locator("#stopwatch-toggle");
+    await toggle.waitFor();
+    // The native controls have mounted. Give the automatic settle retry time to run.
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), []);
+    await toggle.click();
+    await page.locator("#stopwatch-setup button").click();
+    await timerAtLeast(page, 1);
+    await readout.click();
+    const manualElapsed = await readout.textContent();
+
+    await mode.selectOption("countdown");
+    await waitForPreference("timerMode", "countdown");
+    await popup.reload();
+    await popup.locator("#timerMode:enabled").waitFor();
+    assert.equal(await autoStart.isChecked(), false);
+    assert.equal(await mode.inputValue(), "countdown");
+    assert.equal(await minutes.inputValue(), "6");
+
+    await page.evaluate(path => window.enter(path, { mountDelay: 500 }), problem("off-countdown"));
+    await valueIs(page, "off-countdown: Python3 template");
+    await page.waitForTimeout(500);
+    const manualEvents = [["open", "off-stopwatch"], ["start", "off-stopwatch"]];
+    assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), manualEvents);
+    assert.equal(await readout.getAttribute("data-running"), "false");
+    assert.equal(await readout.textContent(), manualElapsed);
+
+    await autoStart.check();
+    await waitForPreference("autoStartTimer", true);
+    await page.evaluate(() => window.mountTabs());
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), manualEvents);
+    assert.equal(await readout.textContent(), manualElapsed);
+    await page.reload();
+    await page.waitForFunction(() => window.stopwatchEvents.length === 2);
+    assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [
+      ["open", "off-countdown"], ["countdown", "off-countdown", [0, 6]],
+    ]);
+
+    await page.goto(origin + problem("pending-countdown") + "?delayTimerStart=1");
+    const nativeStart = page.locator("#stopwatch-setup button");
+    await nativeStart.waitFor({ state: "attached" });
+    await autoStart.uncheck();
+    await waitForPreference("autoStartTimer", false);
+    const menu = page.locator("#stopwatch-setup");
+    await page.waitForFunction(() => document.querySelector("#stopwatch-setup")?.matches(":not([data-lc-zen-automatic])"));
+    await nativeStart.evaluate(button => { button.disabled = false; });
+    assert.equal(await menu.evaluate(dialog => getComputedStyle(dialog).opacity), "1");
+    await nativeStart.click();
+    assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [
+      ["open", "pending-countdown"], ["countdown", "pending-countdown", [0, 6]],
+    ]);
   } finally {
-    await popup.evaluate(() => chrome.storage.local.remove(["timerMode", "countdownMinutes"]));
+    await popup.evaluate(() => chrome.storage.local.remove(["autoStartTimer", "timerMode", "countdownMinutes"]));
     await popup.close();
   }
 }

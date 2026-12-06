@@ -11,7 +11,7 @@ function showError(message) {
 }
 
 function displayPreference(control, value) {
-  if (control.type === "checkbox") control.checked = value === true;
+  if (control.type === "checkbox") control.checked = typeof value === "boolean" ? value : control.defaultChecked;
   else if (control === timerMode) {
     control.value = value === "countdown" ? "countdown" : "stopwatch";
     countdownMinutes.parentElement.hidden = control.value !== "countdown";
