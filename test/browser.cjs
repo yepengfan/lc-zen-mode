@@ -49,8 +49,10 @@ function fixture(chinese) {
         document.querySelector("#problem-tabs")?.remove();
         const tabs = document.createElement("div");
         tabs.id = "problem-tabs";
+        tabs.style.display = "flex";
         for (const [name, label] of [
           ["description", chinese ? "题目描述" : "Description"],
+          ...(!chinese ? [["editorial", "Editorial"]] : []),
           ["solutions", chinese ? "题解" : "Solutions"],
           ["submissions", chinese ? "提交记录" : "Submissions"],
         ]) {
@@ -58,6 +60,12 @@ function fixture(chinese) {
           tab.className = "flexlayout__tab_button";
           tab.id = name + "-tab";
           tab.innerHTML = '<div class="flexlayout__tab_button_content"><div id="' + name + '_tab">' + label + '</div></div>';
+          if (name !== "description") {
+            const divider = document.createElement("div");
+            divider.className = "flexlayout__tabset_tab_divider";
+            divider.style.width = "1px";
+            tabs.append(divider);
+          }
           tabs.append(tab);
         }
         workspace.prepend(tabs);
@@ -312,7 +320,7 @@ async function popupURL(browser) {
   }
 }
 
-async function checkVisibilityPopup(browser, popupUrl, page, problem) {
+async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
   const labels = ["Show difficulty", "Show accepted count", "Show acceptance rate", "Show supplemental section"];
   const parts = ["#difficulty", "#accepted", "#rate", "#topics"];
   const popup = await browser.newPage();
@@ -344,9 +352,12 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem) {
     const solutions = item("Show Solutions");
     const submissions = item("Show Submissions");
     const assertTabs = async (showSolutions, showSubmissions) => {
+      if (!chinese) await assertVisible(page, "#editorial-tab", showSolutions);
       await assertVisible(page, "#solutions-tab", showSolutions);
       await assertVisible(page, "#submissions-tab", showSubmissions);
       await assertVisible(page, "#description-tab", true);
+      assert.equal(await page.locator("#problem-tabs > .flexlayout__tabset_tab_divider:visible").count(),
+        Number(showSolutions) * (chinese ? 1 : 2) + Number(showSubmissions));
       await page.locator("#run").click();
       await page.locator("#submit").click();
     };
@@ -397,6 +408,8 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem) {
     await assertTabs(true, true);
     await solutions.uncheck();
     await submissions.uncheck();
+    await assertTabs(false, false);
+    await page.evaluate(() => window.mountTabs());
     await assertTabs(false, false);
     await item(labels[0]).uncheck();
     await item(labels[2]).uncheck();
@@ -586,7 +599,7 @@ async function runHost(browser, host, popupUrl) {
   assert.equal(await page.evaluate(() => window.opens.filter(slug => slug === "one").length), 3);
   await timerAtLeast(page, 0);
 
-  await checkVisibilityPopup(browser, popupUrl, page, problem);
+  await checkVisibilityPopup(browser, popupUrl, page, problem, host.endsWith(".cn"));
   await page.locator("#native-more").click();
   assert.equal(await page.locator("#stopwatch-setup").evaluate(dialog => getComputedStyle(dialog).opacity), "1");
   await checkCountdownPopup(browser, popupUrl, page, origin, problem);

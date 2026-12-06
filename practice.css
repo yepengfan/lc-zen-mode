@@ -7,8 +7,14 @@
   visibility: hidden !important;
 }
 
-html[data-lc-zen-problem]:not([data-lc-zen-show-solutions]) .flexlayout__tab_button:has(> .flexlayout__tab_button_content > #solutions_tab),
-html[data-lc-zen-problem]:not([data-lc-zen-show-submissions]) .flexlayout__tab_button:has(> .flexlayout__tab_button_content > #submissions_tab) {
+html[data-lc-zen-problem]:not([data-lc-zen-show-solutions]) :is(
+  .flexlayout__tab_button:has(> .flexlayout__tab_button_content > :is(#editorial_tab, #solutions_tab)),
+  .flexlayout__tabset_tab_divider:has(+ .flexlayout__tab_button > .flexlayout__tab_button_content > :is(#editorial_tab, #solutions_tab))
+),
+html[data-lc-zen-problem]:not([data-lc-zen-show-submissions]) :is(
+  .flexlayout__tab_button:has(> .flexlayout__tab_button_content > #submissions_tab),
+  .flexlayout__tabset_tab_divider:has(+ .flexlayout__tab_button > .flexlayout__tab_button_content > #submissions_tab)
+) {
   display: none !important;
 }
 
