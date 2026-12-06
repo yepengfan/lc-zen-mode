@@ -1,5 +1,6 @@
 import json
 import re
+import stat
 import sys
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo
@@ -40,7 +41,10 @@ def package(root, version, output):
                 raise ValueError(f"Invalid extension asset path: {name!r}")
             if path.resolve() != path or not path.is_file():
                 raise ValueError(f"Missing or symlinked extension asset: {name}")
-            archive.writestr(ZipInfo(name), path.read_bytes())
+            info = ZipInfo(name)
+            info.create_system = 3  # Unix ZIP metadata
+            info.external_attr = (stat.S_IFREG | 0o644) << 16
+            archive.writestr(info, path.read_bytes())
 
 
 if __name__ == "__main__":
