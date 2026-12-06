@@ -6,7 +6,7 @@ import sys
 import time
 from itertools import count
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
@@ -16,7 +16,7 @@ UPLOAD_CONFIRMED = "\n\n<!-- Chrome Web Store upload confirmed -->"
 ACCEPTED_STATES = {"PENDING_REVIEW", "PUBLISHED"}
 
 
-def api(url, token, *, method="GET", data=None, content_type="application/json"):
+def api(url, token, *, operation, method="GET", data=None, content_type="application/json"):
     if data is not None and content_type == "application/json":
         data = json.dumps(data).encode()
     request = Request(url, method=method, data=data, headers={
@@ -28,8 +28,11 @@ def api(url, token, *, method="GET", data=None, content_type="application/json")
         with urlopen(request, timeout=60) as response:
             return json.load(response)
     except HTTPError as error:
-        message = error.read().decode(errors="replace")
-        raise RuntimeError(f"{method} {url} returned HTTP {error.code}\n{message}") from None
+        raise RuntimeError(f"{operation} returned HTTP {error.code}") from None
+    except (URLError, TimeoutError):
+        raise RuntimeError(f"{operation} could not reach the API") from None
+    except ValueError:
+        raise RuntimeError(f"{operation} returned an invalid response") from None
 
 
 def publish(zip_path):
@@ -53,11 +56,12 @@ def publish(zip_path):
     item = f"v2/publishers/{publisher_id}/items/{item_id}"
     title = f"LC Zen Mode {tag}"
 
-    def gh(path, **options):
-        return api(f"{github}/{path}", gh_token, **options)
+    def gh(path, *, method="GET", data=None):
+        resource = path.split("/", 1)[0].split("?", 1)[0]
+        return api(f"{github}/{path}", gh_token, operation=f"GitHub {method} {resource}", method=method, data=data)
 
     def cws(path, **options):
-        return api(f"{store}/{path}", cws_token, **options)
+        return api(f"{store}/{path}", cws_token, operation=f"Chrome Web Store {path.rsplit(':', 1)[1]}", **options)
 
     def tag_ref():
         refs = gh(f"git/matching-refs/tags/{tag}")
@@ -124,7 +128,7 @@ def publish(zip_path):
     if not has_asset:
         uploaded = api(
             f"https://uploads.github.com/repos/{repository}/{release_path}/assets?name={quote(zip_path.name)}",
-            gh_token, method="POST", data=package, content_type="application/zip",
+            gh_token, operation="GitHub release asset upload", method="POST", data=package, content_type="application/zip",
         )
         if uploaded["state"] != "uploaded" or uploaded["digest"] != digest:
             raise RuntimeError("GitHub did not confirm the verified release asset digest.")
@@ -143,11 +147,11 @@ def publish(zip_path):
                 time.sleep(10)
                 state = cws(f"{item}:fetchStatus").get("lastAsyncUploadState")
             if state != "SUCCEEDED":
-                raise RuntimeError(f"Chrome Web Store upload is {state}. Inspect the dashboard before retrying.")
+                raise RuntimeError("Chrome Web Store did not confirm the upload. Inspect the dashboard before retrying.")
             gh(release_path, method="PATCH", data={"body": body + UPLOAD_CONFIRMED})
         submission = cws(f"{item}:publish", method="POST", data={"publishType": "DEFAULT_PUBLISH"})
         if submission.get("itemId") != item_id or submission.get("state") not in ACCEPTED_STATES:
-            raise RuntimeError(f"Unexpected Chrome Web Store submission state: {submission.get('state')}")
+            raise RuntimeError("Unexpected Chrome Web Store submission response. Inspect the dashboard before retrying.")
         print(f"Chrome Web Store submission state: {submission['state']}")
 
     if tag_ref():
@@ -156,7 +160,7 @@ def publish(zip_path):
     ref = tag_ref()
     if public_release["draft"] or not (ref and ref["type"] == "commit" and ref["sha"] == sha):
         raise RuntimeError(f"GitHub did not confirm the public release and expected tag {tag}.")
-    print(public_release["html_url"])
+    print(f"Published GitHub release {tag} with the verified ZIP.")
 
 
 if __name__ == "__main__":
