@@ -67,7 +67,7 @@ jobs:
           ZIP: ${{ steps.package.outputs.zip }}
           SHA256: ${{ steps.package.outputs.sha256 }}
         run: |
-          printf 'Commit `%s`\n\nZIP `%s`\n\nSHA-256 `%s`\n' "$GITHUB_SHA" "$ZIP" "$SHA256" >> "$GITHUB_STEP_SUMMARY"
+          printf '**Commit** %s\n\n**ZIP** %s\n\n**SHA-256** %s\n' "$GITHUB_SHA" "$ZIP" "$SHA256" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     if: github.repository == 'yepengfan/lc-zen-mode' && github.ref == 'refs/heads/main'
