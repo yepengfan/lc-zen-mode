@@ -1,0 +1,129 @@
+name: Release LC Zen Mode
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version from manifest.json on main (without a v prefix)
+        required: true
+        type: string
+
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: lc-zen-mode-production
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      zip: ${{ steps.package.outputs.zip }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      artifact-id: ${{ steps.artifact.outputs.artifact-id }}
+    steps:
+      - name: Verify the configured release identity
+        env:
+          RELEASE_IDENTITY_MATCHES: >-
+            ${{ vars.RELEASE_REPOSITORY_ID != '' && vars.RELEASE_OWNER_ID != '' &&
+                github.repository_id == vars.RELEASE_REPOSITORY_ID &&
+                github.repository_owner_id == vars.RELEASE_OWNER_ID }}
+        run: |
+          if [[ "$RELEASE_IDENTITY_MATCHES" != true ]]; then
+            echo 'Release identity is missing or mismatched. Check RELEASE_REPOSITORY_ID and RELEASE_OWNER_ID in the repository Actions variables.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify production approval configuration
+        run: bash scripts/check-release-environment.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Package extension runtime files
+        id: package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          zip="lc-zen-mode-$VERSION.zip"
+          python3 scripts/package-extension.py "$VERSION" "$zip"
+          printf 'zip=%s\nsha256=%s\n' "$zip" "$(sha256sum "$zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          unzip -q "$zip" -d "$RUNNER_TEMP/lc-zen-extension"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Install Chromium for extension tests
+        run: npx --no-install playwright install --with-deps chromium --no-shell
+      - name: Test the extension extracted from the ZIP
+        run: npm test
+        env:
+          LC_ZEN_EXTENSION_DIR: ${{ runner.temp }}/lc-zen-extension
+      - name: Attach the verified ZIP to this run
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.zip }}
+          archive: false
+          if-no-files-found: error
+      - name: Summarize package for approval
+        env:
+          ZIP: ${{ steps.package.outputs.zip }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+        run: |
+          printf '**Commit** %s\n\n**ZIP** %s\n\n**SHA-256** %s\n' "$GITHUB_SHA" "$ZIP" "$SHA256" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      vars.RELEASE_REPOSITORY_ID != '' && vars.RELEASE_OWNER_ID != '' &&
+      github.repository_id == vars.RELEASE_REPOSITORY_ID &&
+      github.repository_owner_id == vars.RELEASE_OWNER_ID
+    needs: prepare
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Recheck production approval configuration
+        run: bash scripts/check-release-environment.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+      - name: Verify the tested ZIP
+        env:
+          ZIP: ${{ needs.prepare.outputs.zip }}
+          SHA256: ${{ needs.prepare.outputs.sha256 }}
+        run: printf '%s  %s\n' "$SHA256" "$ZIP" | sha256sum --check --strict
+      - name: Authenticate to Chrome Web Store
+        id: google
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ secrets.CWS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.CWS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Submit to Chrome and publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CWS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+          ZIP: ${{ needs.prepare.outputs.zip }}
+        run: python3 scripts/publish-extension.py "$ZIP"

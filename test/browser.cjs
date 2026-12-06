@@ -3,9 +3,9 @@ const { mkdtemp, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
 const { chromium } = require("playwright");
-const manifest = require("../manifest.json");
 
-const extension = resolve(__dirname, "..");
+const extension = resolve(process.env.LC_ZEN_EXTENSION_DIR ?? resolve(__dirname, ".."));
+const manifest = require(resolve(extension, "manifest.json"));
 
 function fixture(chinese) {
   const labels = chinese ? {
