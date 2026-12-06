@@ -13,6 +13,17 @@
   <label>Show accepted count <input type="checkbox" role="switch" id="showAcceptedCount" disabled></label>
   <label>Show acceptance rate <input type="checkbox" role="switch" id="showAcceptanceRate" disabled></label>
   <label>Show supplemental section <input type="checkbox" role="switch" id="showSupplement" disabled></label>
+  <h2>Problem tabs</h2>
+  <label>Show Solutions <input type="checkbox" role="switch" id="showSolutions" disabled></label>
+  <label>Show Submissions <input type="checkbox" role="switch" id="showSubmissions" disabled></label>
+  <h2>Timer</h2>
+  <label>Start each visit with
+    <select id="timerMode" disabled>
+      <option value="stopwatch">Stopwatch</option>
+      <option value="countdown">Countdown</option>
+    </select>
+  </label>
+  <label hidden>Countdown minutes <input type="number" id="countdownMinutes" min="1" max="600" value="25" required disabled></label>
   <p role="status" hidden></p>
 </body>
 </html>

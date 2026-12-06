@@ -23,18 +23,25 @@
   const stopwatchMore = "button:is([aria-label='More actions'], [aria-label='更多操作']):has(.fa-ellipsis-vertical)";
   const stopwatchToggle = "[role='button']:is([aria-label='Stopwatch'], [aria-label='Timer'], [aria-label='计时'], [aria-label='倒计时']):has(.fa-stopwatch, .fa-timer)";
   const stopwatchReadout = "[role='button']:is([aria-label='Start'], [aria-label='Pause'], [aria-label='Resume'], [aria-label='开始'], [aria-label='暂停'], [aria-label='继续'])";
-  const startStopwatchLabel = /^(?:Start Stopwatch|开始计时)$/i;
+  const stopwatchMode = { icon: "stopwatch", label: /^(?:Stopwatch|计时)$/, start: /^(?:Start Stopwatch|开始计时)$/i };
+  const countdownMode = { icon: "timer", label: /^(?:Timer|倒计时)(?:\s|$)/, start: /^(?:Start Timer|开始倒计时)$/i };
   const settleMs = 300;
   const confirmationMs = 2000;
+  const timerSetupMs = 5000;
   const initialSlug = route(location.pathname);
-  const visibility = { showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false };
-  const visibilityKeys = Object.keys(visibility);
-  const changedVisibility = new Set();
+  const defaults = {
+    showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false,
+    showSolutions: false, showSubmissions: false, timerMode: "stopwatch", countdownMinutes: 25,
+  };
+  const preferences = { ...defaults };
+  const preferenceKeys = Object.keys(preferences);
+  const changedPreferences = new Set();
 
   let visit;
   let previouslyVisited = false;
   let frame = 0;
   let stopwatchMenu;
+  let timerPreferences;
 
   function text(element) {
     return element.textContent.trim().replace(/\s+/g, " ");
@@ -77,7 +84,7 @@
   }
 
   function hideSupplementRow(row, hidden) {
-    if (visibility.showSupplement || !isSupplementRow(row)) return;
+    if (preferences.showSupplement || !isSupplementRow(row)) return;
     hidden.set(row, "supplement");
     for (const divider of [row.previousElementSibling, row.nextElementSibling]) {
       if (divider?.matches("hr")) hidden.set(divider, "supplement");
@@ -130,7 +137,7 @@
       if (!title) return;
       if (scope) {
         visit.statementPane = content.closest(".overflow-y-auto") || scope;
-        if (!visibility.showDifficulty) {
+        if (!preferences.showDifficulty) {
           for (const badge of scope.querySelectorAll(difficultySelector)) {
             if (!content.contains(badge) && difficulties.test(text(badge))
                 && (title.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING)
@@ -145,8 +152,8 @@
               || !(content.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING)
               || label.closest("details, [role='dialog'], [role='table'], table")) continue;
           const labelText = text(label);
-          if ((visibility.showAcceptedCount || !acceptedLabel.test(labelText))
-              && (visibility.showAcceptanceRate || !rateLabel.test(labelText))) continue;
+          if ((preferences.showAcceptedCount || !acceptedLabel.test(labelText))
+              && (preferences.showAcceptanceRate || !rateLabel.test(labelText))) continue;
 
           // Hide a complete label/value tile, leaving adjacent stats and prose alone.
           for (let tile = label.parentElement; tile && tile !== scope && !tile.contains(content); tile = tile.parentElement) {
@@ -298,29 +305,52 @@
   function finishStopwatchMenu() {
     if (!stopwatchMenu) return;
     clearTimeout(stopwatchMenu.timeout);
+    nativeStopwatchDialog()?.removeAttribute(automaticOverlay);
     stopwatchMenu = undefined;
   }
 
+  function setTimerInput(input, value) {
+    if (input.value === value) return;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
   function advanceStopwatchMenu(dialog) {
+    const { mode, minutes } = visit.timer;
+    const card = dialog.querySelector(`.fa-${mode.icon}`)?.closest("div.cursor-pointer");
     const start = Array.from(dialog.querySelectorAll("button")).find(button =>
-      usable(button) && startStopwatchLabel.test(text(button)));
-    if (start) {
-      visit.stopwatchRoot = stopwatchMenu.root;
-      visit.stopwatchFinished = true;
-      finishStopwatchMenu();
-      clickInAutomaticOverlay(dialog, start);
-    } else if (!stopwatchMenu.selected) {
-      // The stopwatch and countdown cards are sibling divs in LeetCode's setup dialog.
-      const card = dialog.querySelector(".fa-stopwatch")?.closest("div.cursor-pointer");
-      if (visible(card) && /^(?:Stopwatch|计时)$/.test(text(card))) {
+      mode.start.test(text(button)));
+    if (!start) {
+      if (!stopwatchMenu.selected && visible(card) && mode.label.test(card.innerText.trim())) {
         stopwatchMenu.selected = true;
         clickInAutomaticOverlay(dialog, card);
       }
+      return;
     }
+
+    if (mode === countdownMode) {
+      const fields = Array.from(card?.querySelectorAll("input[type='number']") ?? []);
+      if (fields.length !== 2 || !fields.every(usable)) return;
+      const duration = [Math.floor(minutes / 60), minutes % 60].map(value => String(value).padStart(2, "0"));
+      if (fields.some((input, index) => stopwatchMenu.fields?.[index] !== input)) {
+        stopwatchMenu.fields = fields;
+        dialog.setAttribute(automaticOverlay, "");
+        fields.forEach((input, index) => setTimerInput(input, duration[index]));
+        schedule();
+        return;
+      }
+      if (!fields.every((input, index) => input.value === duration[index])) return;
+    }
+    if (!usable(start)) return;
+    visit.stopwatchRoot = stopwatchMenu.root;
+    visit.stopwatchFinished = true;
+    finishStopwatchMenu();
+    clickInAutomaticOverlay(dialog, start);
   }
 
   function updateStopwatch(visit) {
-    if (visit.stopwatchFinished || visit.reset === "confirming" || stopwatchMenu) return;
+    if (!visit.timer || visit.stopwatchFinished || visit.reset === "confirming" || stopwatchMenu) return;
     if (visit.needsTitle && !titleLink(document, visit.slug)) return;
 
     const root = findStopwatch();
@@ -356,7 +386,7 @@
       visit.stopwatchFinished = true;
       finishStopwatchMenu();
       schedule();
-    }, confirmationMs);
+    }, timerSetupMs);
     stopwatchMenu = { root, id, selected: false, timeout };
     trigger.click();
     schedule();
@@ -376,13 +406,14 @@
 
   function syncRoute() {
     const slug = route(location.pathname);
+    document.documentElement?.toggleAttribute("data-lc-zen-problem", Boolean(slug));
     if (slug === visit?.slug) return;
     const retained = slug && descriptionRoute() && visit?.hidden;
     leave(retained);
     if (!slug) return;
     // A document first opened on a listing can retain its DOM during SPA entry.
     const needsTitle = previouslyVisited || slug !== initialSlug;
-    visit = { slug, needsTitle, hidden: retained || new Map(), reset: "waiting" };
+    visit = { slug, needsTitle, hidden: retained || new Map(), reset: "waiting", timer: timerPreferences };
     previouslyVisited = true;
     observer.observe(document, {
       subtree: true,
@@ -433,24 +464,44 @@
   }
 
   function refreshVisibility() {
+    document.documentElement?.toggleAttribute("data-lc-zen-show-solutions", preferences.showSolutions === true);
+    document.documentElement?.toggleAttribute("data-lc-zen-show-submissions", preferences.showSubmissions === true);
     if (visit && visit.slug === route(location.pathname)) hideStatementMetadata(visit);
+  }
+
+  function refreshTimerPreferences() {
+    const { timerMode, countdownMinutes } = preferences;
+    timerPreferences = {
+      mode: timerMode === "countdown" ? countdownMode : stopwatchMode,
+      minutes: Number.isInteger(countdownMinutes) && countdownMinutes >= 1 && countdownMinutes <= 600 ? countdownMinutes : 25,
+    };
+    if (visit && !visit.timer) {
+      visit.timer = timerPreferences;
+      schedule();
+    }
+  }
+
+  function setPreference(key, value) {
+    preferences[key] = typeof value === typeof defaults[key] ? value : defaults[key];
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    for (const key of visibilityKeys) {
+    for (const key of preferenceKeys) {
       if (!(key in changes)) continue;
-      changedVisibility.add(key);
-      visibility[key] = changes[key].newValue === true;
+      changedPreferences.add(key);
+      setPreference(key, changes[key].newValue);
     }
     refreshVisibility();
+    if (timerPreferences) refreshTimerPreferences();
   });
-  chrome.storage.local.get(visibilityKeys).then(settings => {
-    for (const key of visibilityKeys) {
-      if (!changedVisibility.has(key)) visibility[key] = settings[key] === true;
+  chrome.storage.local.get(preferenceKeys).then(settings => {
+    for (const key of preferenceKeys) {
+      if (!changedPreferences.has(key)) setPreference(key, settings[key]);
     }
     refreshVisibility();
-  }, () => {});
+    refreshTimerPreferences();
+  }, refreshTimerPreferences);
 
   for (const type of ["pointerdown", "keydown", "beforeinput", "compositionstart", "paste", "cut", "drop"]) {
     document.addEventListener(type, protectEdits, true);

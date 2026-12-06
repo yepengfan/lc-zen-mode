@@ -1,6 +1,6 @@
 # <img src="icons/icon-32.png" width="32" height="32" alt=""> LC Zen Mode
 
-Start each LeetCode problem with fresh starter code, a running stopwatch, and fewer distractions. LC Zen Mode is a Chrome extension for `leetcode.com` and `leetcode.cn`.
+Start each LeetCode problem with fresh starter code, a running timer, and fewer distractions. LC Zen Mode is a Chrome extension for `leetcode.com` and `leetcode.cn`.
 
 [Install locally](#install-locally)
 
@@ -16,14 +16,14 @@ Start each LeetCode problem with fresh starter code, a running stopwatch, and fe
     <td valign="top">
       <p>Click the LC Zen Mode icon in the Chrome toolbar to show or hide difficulty, accepted count, and acceptance rate independently.</p>
       <p><strong>Show supplemental section</strong> restores the content below the statement, including the interview poll, topics, companies, hints, similar problems, discussion, contributors, and the statement footer. The statement, constraints, follow-ups, and fixed action toolbar stay visible.</p>
-      <p>All four switches are off by default. Your choices are saved in Chrome and persist across problems and page refreshes.</p>
+      <p>The four statement switches are off by default. The <strong>Show Solutions</strong> and <strong>Show Submissions</strong> switches are also off by default and can be enabled independently. Run and Submit remain available. Your choices are saved in Chrome and persist across problems and page refreshes.</p>
     </td>
   </tr>
 </table>
 
 ## How problem visits work
 
-- **Stopwatch.** LeetCode's built-in stopwatch starts counting up from zero when you open a problem. If you pause it, switching tabs within the same problem or changing languages leaves it paused. Refreshing, switching problems, or leaving and coming back starts it again from zero.
+- **Timer.** LeetCode's built-in stopwatch starts from zero by default. Choose **Countdown** and enter 1 to 600 minutes in the popup to start the native countdown on your next problem visit. The extension remembers your mode and duration. Changing preferences, switching tabs within a problem, or changing languages leaves the current timer as it is. Opening or refreshing a problem starts a new visit.
 - **Starter code.** On each visit, LC Zen Mode uses LeetCode's reset control to restore the starter code for the currently selected language. If you interact with the editor before the reset runs, it skips the reset for that visit.
 
 ## Install locally
@@ -48,7 +48,7 @@ npx playwright install chromium --no-shell
 npm test
 ```
 
-The browser tests cover starting and restarting the built-in stopwatch, pausing it manually, toggling and saving each visibility setting independently, restoring native supplemental controls, resetting the starter code, and protecting user input. They also cover delayed rendering, switching tabs within the same problem, and navigating backward and forward in the browser.
+The browser tests cover starting the built-in stopwatch and a custom countdown, preserving a paused timer, saved popup preferences, independent tab visibility with Run and Submit available, native supplemental controls, and editor reset and input protection. They also cover delayed rendering, switching tabs within the same problem, and navigating backward and forward in the browser.
 
 </details>
 
