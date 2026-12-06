@@ -2,9 +2,17 @@ name: Release LC Zen Mode
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Exact version from manifest.json on main (without a v prefix)
+      operation:
+        description: Verify the store connection or publish a release
         required: true
+        default: verify
+        type: choice
+        options:
+          - verify
+          - publish
+      version:
+        description: For publish, the exact manifest.json version on main (without a v prefix)
+        required: false
         type: string
 
 permissions: {}
@@ -16,8 +24,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    if: inputs.operation == 'verify' && github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Verify the configured release identity
+        env:
+          RELEASE_IDENTITY_MATCHES: >-
+            ${{ vars.RELEASE_REPOSITORY_ID != '' && vars.RELEASE_OWNER_ID != '' &&
+                github.repository_id == vars.RELEASE_REPOSITORY_ID &&
+                github.repository_owner_id == vars.RELEASE_OWNER_ID }}
+        run: |
+          if [[ "$RELEASE_IDENTITY_MATCHES" != true ]]; then
+            echo 'Release identity is missing or mismatched. Check RELEASE_REPOSITORY_ID and RELEASE_OWNER_ID in the repository Actions variables.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify production approval configuration
+        run: bash scripts/check-release-environment.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Authenticate to Chrome Web Store with read-only access
+        id: google
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ secrets.CWS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.CWS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verify access to the configured Chrome Web Store item
+        run: python3 scripts/verify-store-access.py
+        env:
+          CWS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+
   prepare:
-    if: github.ref == 'refs/heads/main'
+    if: inputs.operation == 'publish' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -82,7 +136,7 @@ jobs:
 
   publish:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      inputs.operation == 'publish' && github.ref == 'refs/heads/main' &&
       vars.RELEASE_REPOSITORY_ID != '' && vars.RELEASE_OWNER_ID != '' &&
       github.repository_id == vars.RELEASE_REPOSITORY_ID &&
       github.repository_owner_id == vars.RELEASE_OWNER_ID

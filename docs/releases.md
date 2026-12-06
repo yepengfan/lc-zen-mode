@@ -26,10 +26,16 @@
    | `CWS_PUBLISHER_ID` | Publisher ID from the Developer Dashboard |
    | `CWS_ITEM_ID` | The 32-character extension ID from the item dashboard |
 
+## Verify the store connection
+
+1. Open **Actions → Release LC Zen Mode → Run workflow** on `main`, select `verify`, and leave the version blank.
+2. Review and approve the verification job through the `production` environment. It exchanges GitHub OIDC for a read-only Chrome Web Store token and calls [`fetchStatus`](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/fetchStatus) for the configured item. The prepare and publish jobs are skipped.
+3. Check that the verification job reports read-only access to the configured item. On an error, check the environment secret names above and the service account linkage in the Chrome publisher dashboard.
+
 ## Release a version
 
 1. Review and merge a PR that raises `manifest.json` and the npm package version above the previous release. The Chrome Web Store enforces increasing versions.
-2. Open **Actions → Release LC Zen Mode → Run workflow**, select `main`, and enter the exact manifest version, for example `0.1.1`.
+2. Open **Actions → Release LC Zen Mode → Run workflow**, select `main` and `publish`, and enter the exact manifest version, for example `0.1.1`.
 3. Confirm the commit and ZIP in the run summary. The preparation job runs browser tests against the extracted ZIP. The repository owner then approves the `production` deployment. The publishing job checks the SHA-256 of the same ZIP, attaches it to a GitHub release draft, uploads it to Chrome, and submits it for review. When Chrome accepts the submission, the job publishes the GitHub release and its `v<version>` tag.
 4. Check review and rollout in the Developer Dashboard. GitHub can show the release while Chrome is still reviewing it. Chrome publishes `DEFAULT_PUBLISH` submissions once it approves them. [Chrome review process](https://developer.chrome.com/docs/webstore/review-process)
 
