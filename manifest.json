@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "LC Zen Mode",
-  "version": "0.1.0",
-  "description": "Start LeetCode problems with a fresh code template, the built-in stopwatch, and fewer spoilers.",
+  "version": "0.1.1",
+  "description": "Start LeetCode problems with a fresh code template, a built-in timer, and fewer spoilers.",
   "minimum_chrome_version": "120",
   "permissions": ["storage"],
   "icons": {

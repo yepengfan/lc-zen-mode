@@ -1,14 +1,14 @@
 # LC Zen Mode privacy policy
 
-This policy applies to version 0.1.0 of the LC Zen Mode Chrome extension.
+This policy applies to versions 0.1.0 and 0.1.1 of the LC Zen Mode Chrome extension.
 
 ## LeetCode page access
 
-On `leetcode.com` and `leetcode.cn` problem pages, the extension uses the page address and inspects page elements and text locally in your browser. It uses this access to hide selected problem details and operate LeetCode's built-in stopwatch and editor reset. The extension activates LeetCode's own reset and confirmation controls, which can discard existing editor changes and restore the starter code. The extension does not save or submit your solution code.
+On `leetcode.com` and `leetcode.cn` problem pages, the extension uses the page address and inspects page elements and text locally in your browser. It uses this access to hide selected problem details and tabs and operate LeetCode's built-in timer and editor reset. The extension activates LeetCode's own reset and confirmation controls, which can discard existing editor changes and restore the starter code. The extension does not save or submit your solution code.
 
 ## Preferences stored on your device
 
-The extension saves only your four visibility choices in Chrome's local extension storage (`chrome.storage.local`). These choices control whether to show the difficulty, accepted count, acceptance rate, and supplemental section. You can change them in the extension popup. They are not synced across devices, and Chrome deletes them when you uninstall the extension.
+The extension saves only your visibility and timer preferences in Chrome's local extension storage (`chrome.storage.local`). You can change these choices in the extension popup, including whether to show the Solutions and Submissions tabs and what countdown duration to use. They are not synced across devices, and Chrome deletes them when you uninstall the extension.
 
 ## Data transmission and sharing
 

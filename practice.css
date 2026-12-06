@@ -7,6 +7,11 @@
   visibility: hidden !important;
 }
 
+html[data-lc-zen-problem]:not([data-lc-zen-show-solutions]) .flexlayout__tab_button:has(> .flexlayout__tab_button_content > #solutions_tab),
+html[data-lc-zen-problem]:not([data-lc-zen-show-submissions]) .flexlayout__tab_button:has(> .flexlayout__tab_button_content > #submissions_tab) {
+  display: none !important;
+}
+
 [data-lc-zen-automatic] {
   opacity: 0 !important;
 }

@@ -45,6 +45,24 @@ function fixture(chinese) {
       const workspace = document.querySelector("#workspace");
       const slug = () => location.pathname.split("/")[2];
 
+      window.mountTabs = () => {
+        document.querySelector("#problem-tabs")?.remove();
+        const tabs = document.createElement("div");
+        tabs.id = "problem-tabs";
+        for (const [name, label] of [
+          ["description", chinese ? "题目描述" : "Description"],
+          ["solutions", chinese ? "题解" : "Solutions"],
+          ["submissions", chinese ? "提交记录" : "Submissions"],
+        ]) {
+          const tab = document.createElement("div");
+          tab.className = "flexlayout__tab_button";
+          tab.id = name + "-tab";
+          tab.innerHTML = '<div class="flexlayout__tab_button_content"><div id="' + name + '_tab">' + label + '</div></div>';
+          tabs.append(tab);
+        }
+        workspace.prepend(tabs);
+      };
+
       window.mountSupplement = () => {
         const pane = document.querySelector("#description .overflow-y-auto");
         const details = pane.querySelector("#details");
@@ -65,6 +83,7 @@ function fixture(chinese) {
       };
 
       window.mountStatement = (options = {}) => {
+        window.mountTabs();
         document.querySelector("#description")?.remove();
         const statement = document.createElement("section");
         statement.id = "description";
@@ -135,6 +154,14 @@ function fixture(chinese) {
       };
 
       window.stopwatchEvents = [];
+      window.problemActions = [];
+      for (const action of ["run", "submit"]) {
+        const button = document.createElement("button");
+        button.id = action;
+        button.textContent = action === "run" ? (chinese ? "运行" : "Run") : (chinese ? "提交" : "Submit");
+        button.onclick = () => window.problemActions.push(action);
+        document.body.prepend(button);
+      }
       let runningInterval;
       window.mountStopwatch = () => {
         if (document.querySelector("#native-stopwatch")) return;
@@ -165,13 +192,18 @@ function fixture(chinese) {
         let countdown = location.search.includes("countdown=1");
         const render = () => {
           readout.setAttribute("aria-label", running ? names.pause : names.start);
-          readout.textContent = "00:" + String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+          readout.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+            .map(value => String(value).padStart(2, "0")).join(":");
           readout.dataset.running = running;
         };
         const setRunning = value => {
           clearInterval(runningInterval);
           running = value;
-          if (running) runningInterval = setInterval(() => { seconds++; render(); }, 1000);
+          if (running) runningInterval = setInterval(() => {
+            seconds += countdown ? -1 : 1;
+            if (countdown && seconds === 0) setRunning(false);
+            render();
+          }, 1000);
           render();
         };
         const openSetup = () => {
@@ -181,25 +213,34 @@ function fixture(chinese) {
           setup.id = "stopwatch-setup";
           setup.setAttribute("role", "dialog");
           setup.innerHTML = '<div class="cursor-pointer"><div><svg class="fa-stopwatch"></svg></div>'
-            + names.toggle + '</div><button></button>';
+            + names.toggle + '</div><div class="cursor-pointer"><svg class="fa-timer"></svg>' + names.countdown
+            + ' <input type="number" value="01"><input type="number" value="00"></div><button></button>';
           const start = setup.querySelector("button");
-          start.textContent = countdown ? names.startCountdown : names.startStopwatch;
-          setup.firstElementChild.onclick = () => {
-            countdown = false;
-            start.textContent = names.startStopwatch;
+          const fields = [...setup.querySelectorAll("input")];
+          let configured = [1, 0];
+          fields.forEach((field, index) => {
+            field.oninput = () => { configured[index] = Number(field.value); };
+          });
+          const selectTimer = selected => {
+            fields.forEach(input => { input.disabled = !selected; });
+            start.textContent = selected ? names.startCountdown : names.startStopwatch;
           };
+          setup.firstElementChild.onclick = () => selectTimer(false);
+          setup.children[1].onclick = () => selectTimer(true);
+          selectTimer(countdown);
           start.onclick = () => {
-            window.stopwatchEvents.push([countdown ? "countdown" : "start", slug()]);
-            seconds = countdown ? 60 : 0;
+            countdown = start.textContent === names.startCountdown;
+            window.stopwatchEvents.push(countdown ? ["countdown", slug(), configured] : ["start", slug()]);
+            seconds = countdown ? configured[0] * 3600 + configured[1] * 60 : 0;
             native.inert = false;
             collapsed.hidden = true;
             expanded.hidden = expanded.inert = false;
-          setTimeout(() => setup.remove(), 100);
+            setTimeout(() => setup.remove(), 100);
             setRunning(true);
           };
           native.inert = true;
           document.body.append(setup);
-        watchOverlay(setup, "stopwatch:" + slug());
+          watchOverlay(setup, "stopwatch:" + slug());
         };
         collapsed.onclick = native.querySelector("#native-more").onclick = openSetup;
         readout.onclick = () => setRunning(!running);
@@ -283,7 +324,7 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem) {
     for (const [index, selector] of parts.entries()) await assertVisible(page, selector, enabled.includes(index));
   };
   try {
-    assert.equal(await popup.getByRole("switch").count(), 4);
+    assert.equal(await popup.getByRole("switch").count(), 6);
     for (const [index, label] of labels.entries()) {
       assert.equal(await item(label).isChecked(), false);
       await item(label).focus();
@@ -298,6 +339,26 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem) {
     await assertParts([0, 2]);
     await item(labels[3]).check();
     await assertParts([0, 2, 3]);
+    const solutions = item("Show Solutions");
+    const submissions = item("Show Submissions");
+    const assertTabs = async (showSolutions, showSubmissions) => {
+      await assertVisible(page, "#solutions-tab", showSolutions);
+      await assertVisible(page, "#submissions-tab", showSubmissions);
+      await assertVisible(page, "#description-tab", true);
+      await page.locator("#run").click();
+      await page.locator("#submit").click();
+    };
+    assert.equal(await solutions.isChecked(), false);
+    assert.equal(await submissions.isChecked(), false);
+    await assertTabs(false, false);
+    await solutions.check();
+    await assertTabs(true, false);
+    await solutions.uncheck();
+    await submissions.check();
+    await assertTabs(false, true);
+    await solutions.check();
+    await assertTabs(true, true);
+    assert.deepEqual(await page.evaluate(() => window.problemActions), ["run", "submit", "run", "submit", "run", "submit", "run", "submit"]);
     for (const id of ["poll", "companies", "hint-1", "similar", "discussion", "contributors", "footer"]) {
       await assertVisible(page, "#" + id, true);
     }
@@ -322,18 +383,91 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem) {
     assert.equal(await item(labels[1]).isChecked(), false);
     assert.equal(await item(labels[2]).isChecked(), true);
     assert.equal(await item(labels[3]).isChecked(), true);
+    assert.equal(await solutions.isChecked(), true);
+    assert.equal(await submissions.isChecked(), true);
 
     await page.reload();
     await assertParts([0, 2, 3]);
+    await assertTabs(true, true);
     await page.evaluate(path => window.enter(path, { mountDelay: 500, supplementDelay: 150 }), problem("popup-next"));
     await page.locator("#description a[href='/problems/popup-next/']").waitFor();
     await assertParts([0, 2, 3]);
+    await assertTabs(true, true);
+    await solutions.uncheck();
+    await submissions.uncheck();
+    await assertTabs(false, false);
     await item(labels[0]).uncheck();
     await item(labels[2]).uncheck();
     await item(labels[3]).uncheck();
     await assertParts([]);
     await assertVisible(page, "#details", false);
   } finally {
+    await popup.close();
+  }
+}
+
+async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
+  const popup = await browser.newPage();
+  const mode = popup.getByLabel("Start each visit with");
+  const minutes = popup.getByLabel("Countdown minutes");
+  const readout = page.locator("#native-readout");
+  const waitForPreference = async (key, value) => popup.waitForFunction(async ({ key, value }) =>
+    (await chrome.storage.local.get(key))[key] === value, { key, value });
+  try {
+    await popup.goto(popupUrl);
+    await popup.locator("#timerMode:enabled").waitFor();
+    assert.equal(await mode.inputValue(), "stopwatch");
+    assert.equal(await minutes.isVisible(), false);
+    await mode.selectOption("countdown");
+    await minutes.waitFor();
+    assert.equal(await minutes.inputValue(), "25");
+    await minutes.fill("75");
+    await waitForPreference("countdownMinutes", 75);
+
+    await page.goto(origin + problem("countdown"));
+    await page.waitForFunction(() => window.stopwatchEvents.some(([action]) => action === "countdown"));
+    assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [
+      ["open", "countdown"], ["countdown", "countdown", [1, 15]],
+    ]);
+    await page.waitForFunction(() => /^01:14:5[6-9]$/.test(document.querySelector("#native-readout")?.textContent));
+    await readout.click();
+    const paused = await readout.textContent();
+
+    await minutes.fill("0");
+    await minutes.blur();
+    assert.equal(await minutes.inputValue(), "75");
+    await minutes.fill("6");
+    await waitForPreference("countdownMinutes", 6);
+    await popup.reload();
+    await popup.locator("#timerMode:enabled").waitFor();
+    assert.equal(await mode.inputValue(), "countdown");
+    assert.equal(await minutes.inputValue(), "6");
+
+    await page.evaluate(() => {
+      history.replaceState(null, "", "/problems/countdown/solutions/");
+      window.mountTabs();
+    });
+    assert.equal(await readout.getAttribute("data-running"), "false");
+    assert.equal(await readout.textContent(), paused);
+    assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [
+      ["open", "countdown"], ["countdown", "countdown", [1, 15]],
+    ]);
+    await page.evaluate(path => window.enter(path), problem("next-countdown"));
+    await page.waitForFunction(() => window.stopwatchEvents.some(([action, slug]) => action === "countdown" && slug === "next-countdown"));
+    assert.deepEqual((await page.evaluate(() => window.stopwatchEvents)).slice(-3), [
+      ["reset", "next-countdown"], ["open", "next-countdown"], ["countdown", "next-countdown", [0, 6]],
+    ]);
+    await page.waitForFunction(() => /^00:05:5[6-9]$/.test(document.querySelector("#native-readout")?.textContent));
+    await mode.selectOption("stopwatch");
+    await waitForPreference("timerMode", "stopwatch");
+    await page.waitForFunction(() => /^00:05:5[0-8]$/.test(document.querySelector("#native-readout")?.textContent));
+    assert.deepEqual((await page.evaluate(() => window.stopwatchEvents)).at(-1), ["countdown", "next-countdown", [0, 6]]);
+    await page.evaluate(path => window.enter(path), problem("next-stopwatch"));
+    await page.waitForFunction(() => window.stopwatchEvents.some(([action, slug]) => action === "start" && slug === "next-stopwatch"));
+    await timerAtLeast(page, 1);
+    assert.deepEqual(await page.evaluate(() => window.paintedOverlays), []);
+  } finally {
+    await popup.evaluate(() => chrome.storage.local.remove(["timerMode", "countdownMinutes"]));
     await popup.close();
   }
 }
@@ -453,9 +587,10 @@ async function runHost(browser, host, popupUrl) {
   await checkVisibilityPopup(browser, popupUrl, page, problem);
   await page.locator("#native-more").click();
   assert.equal(await page.locator("#stopwatch-setup").evaluate(dialog => getComputedStyle(dialog).opacity), "1");
+  await checkCountdownPopup(browser, popupUrl, page, origin, problem);
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(host + " passed: native stopwatch, manual pause, late mount, SPA re-entry, browser history, scoped hiding, popup visibility and persistence, editor reset and input protection");
+  console.log(host + " passed: native stopwatch and countdown, SPA re-entry, tab visibility, Run and Submit, popup persistence, editor reset and input protection");
 }
 
 async function main() {
