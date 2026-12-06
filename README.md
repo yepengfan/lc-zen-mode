@@ -27,3 +27,7 @@ npm test
 ```
 
 The browser tests cover starting and restarting the built-in stopwatch, pausing it manually, toggling and saving each visibility setting independently, restoring native supplemental controls, resetting the starter code, and protecting user input. They also cover delayed rendering, switching tabs within the same problem, and navigating backward and forward in the browser.
+
+## Releases
+
+Published extension ZIPs appear in the repository's **Releases** section. Extract the ZIP before following the installation steps above. Maintainers can follow the [manual release guide](docs/releases.md).
