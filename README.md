@@ -16,7 +16,7 @@ Start each LeetCode problem with fresh starter code, a running timer, and fewer 
     <td valign="top">
       <p>Click the LC Zen Mode icon in the Chrome toolbar to show or hide difficulty, accepted count, and acceptance rate independently.</p>
       <p><strong>Show supplemental section</strong> restores the content below the statement, including the interview poll, topics, companies, hints, similar problems, discussion, contributors, and the statement footer. The statement, constraints, follow-ups, and fixed action toolbar stay visible.</p>
-      <p>The four statement switches are off by default. The <strong>Show Solutions</strong> and <strong>Show Submissions</strong> switches are also off by default and can be enabled independently. Run and Submit remain available. Your choices are saved in Chrome and persist across problems and page refreshes.</p>
+      <p>The four statement switches are off by default. <strong>Show Solutions</strong> reveals editorial and community solution tabs where available. <strong>Show Submissions</strong> works independently. Both switches are off by default. Run and Submit remain available. Your choices are saved in Chrome and persist across problems and page refreshes.</p>
     </td>
   </tr>
 </table>
