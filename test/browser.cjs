@@ -222,6 +222,8 @@ function fixture(chinese) {
             field.oninput = () => { configured[index] = Number(field.value); };
           });
           const selectTimer = selected => {
+            setup.children[0].classList.toggle("cursor-pointer", selected);
+            setup.children[1].classList.toggle("cursor-pointer", !selected);
             fields.forEach(input => { input.disabled = !selected; });
             start.textContent = selected ? names.startCountdown : names.startStopwatch;
           };

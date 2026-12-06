@@ -318,10 +318,10 @@
 
   function advanceStopwatchMenu(dialog) {
     const { mode, minutes } = visit.timer;
-    const card = dialog.querySelector(`.fa-${mode.icon}`)?.closest("div.cursor-pointer");
     const start = Array.from(dialog.querySelectorAll("button")).find(button =>
       mode.start.test(text(button)));
     if (!start) {
+      const card = dialog.querySelector(`.fa-${mode.icon}`)?.closest("div.cursor-pointer");
       if (!stopwatchMenu.selected && visible(card) && mode.label.test(card.innerText.trim())) {
         stopwatchMenu.selected = true;
         clickInAutomaticOverlay(dialog, card);
@@ -330,7 +330,8 @@
     }
 
     if (mode === countdownMode) {
-      const fields = Array.from(card?.querySelectorAll("input[type='number']") ?? []);
+      // The selected Timer card loses its cursor-pointer class.
+      const fields = Array.from(dialog.querySelectorAll("input[type='number']"));
       if (fields.length !== 2 || !fields.every(usable)) return;
       const duration = [Math.floor(minutes / 60), minutes % 60].map(value => String(value).padStart(2, "0"));
       if (fields.some((input, index) => stopwatchMenu.fields?.[index] !== input)) {
