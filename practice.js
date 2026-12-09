@@ -142,7 +142,13 @@
             if (!content.contains(badge) && difficulties.test(text(badge))
                 && (title.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING)
                 && (badge.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-              hidden.set(badge, "difficulty");
+              const row = badge.parentElement;
+              // Both sites render the description header chips in one row above the statement.
+              if (row.matches(".flex.gap-1") && row.nextElementSibling?.contains(content)) {
+                hidden.set(row, "");
+              } else {
+                hidden.set(badge, "difficulty");
+              }
             }
           }
         }

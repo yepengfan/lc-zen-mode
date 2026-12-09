@@ -29,6 +29,7 @@ function fixture(chinese) {
     + '<main id="workspace"></main><script>(' + function start(labels, chinese) {
       window.opens = [];
       window.resets = [];
+      window.chipActions = [];
       window.paintedOverlays = [];
       window.paintedSupplement = [];
       const watchOverlay = (element, name) => {
@@ -98,7 +99,8 @@ function fixture(chinese) {
         statement.setAttribute("role", "tabpanel");
         statement.innerHTML = '<div class="overflow-y-auto" style="display:flex;flex-direction:column;gap:16px">'
           + '<a href="/problems/' + slug() + '/">1. ' + labels.title + '</a>'
-          + '<p><span id="difficulty" class="text-difficulty-easy">' + labels.difficulty + '</span></p>'
+          + '<div id="header-chips" class="flex gap-1" style="display:flex;gap:4px"><div id="difficulty" class="text-difficulty-easy">'
+          + labels.difficulty + '</div></div>'
           + '<div><article data-track-load="description_content"><span id="prose">' + labels.accepted + '</span>'
           + '<p id="constraints">' + labels.constraints + '</p><p id="follow-up" style="margin:0">' + labels.followUp + '</p></article></div>'
           + '<div id="details" class="flex flex-col gap-3" style="margin-top:24px"><div id="stats">'
@@ -108,6 +110,23 @@ function fixture(chinese) {
           + (options.submissions ? '<div id="submissions"><span>' + labels.submissions + '</span><strong>3M</strong></div>' : '')
           + '</div></div></div><div id="fixed-actions"><button>' + labels.discussion + '</button></div>';
         workspace.prepend(statement);
+        const chips = statement.querySelector("#header-chips");
+        const mountHeaderControls = () => {
+          for (const [id, label] of [["topics", labels.topics], ["companies", labels.companies], ["hint", labels.hint],
+            ...(chinese ? [["translation", ""]] : [])]) {
+            const chip = document.createElement("div");
+            chip.id = "header-" + id;
+            chip.textContent = label;
+            if (!label) chip.innerHTML = '<svg width="14" height="14"></svg>';
+            chip.onclick = () => window.chipActions.push(id);
+            chips.append(chip);
+          }
+        };
+        if (options.headerDelay) {
+          setTimeout(() => { if (chips.isConnected) mountHeaderControls(); }, options.headerDelay);
+        } else {
+          mountHeaderControls();
+        }
         if (options.supplementDelay) {
           const pane = statement.firstElementChild;
           setTimeout(() => { if (pane.isConnected) window.mountSupplement(); }, options.supplementDelay);
@@ -296,6 +315,13 @@ async function assertVisible(page, selector, shouldShow) {
   assert.equal(await page.locator(selector).count(), 1, selector);
 }
 
+async function assertHeaderCollapsed(page) {
+  assert.deepEqual(await page.locator("#header-chips").evaluate(row => ({
+    height: row.getBoundingClientRect().height,
+    gap: row.nextElementSibling.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom,
+  })), { height: 0, gap: 16 });
+}
+
 async function valueIs(page, expected) {
   await page.waitForFunction(value => document.querySelector("#code")?.value === value, expected, { timeout: 6000 });
 }
@@ -324,6 +350,7 @@ async function popupURL(browser) {
 async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
   const labels = ["Show difficulty", "Show accepted count", "Show acceptance rate", "Show supplemental section"];
   const parts = ["#difficulty", "#accepted", "#rate", "#topics"];
+  const chips = ["topics", "companies", "hint", ...(chinese ? ["translation"] : [])];
   const popup = await browser.newPage();
   await popup.goto(popupUrl);
   await popup.waitForFunction(() => !document.querySelector("input").disabled);
@@ -333,6 +360,10 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
   const code = await page.locator("#code").inputValue();
   const assertParts = async enabled => {
     for (const [index, selector] of parts.entries()) await assertVisible(page, selector, enabled.includes(index));
+    const showHeader = enabled.includes(0);
+    await assertVisible(page, "#header-chips", showHeader);
+    for (const chip of chips) await assertVisible(page, "#header-" + chip, showHeader);
+    if (!showHeader) await assertHeaderCollapsed(page);
   };
   try {
     assert.equal(await popup.getByRole("switch").count(), 7);
@@ -348,8 +379,13 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
     await item(labels[0]).check();
     await item(labels[2]).check();
     await assertParts([0, 2]);
+    for (const chip of chips) await page.locator("#header-" + chip).click();
+    assert.deepEqual(await page.evaluate(() => window.chipActions), chips);
     await item(labels[3]).check();
     await assertParts([0, 2, 3]);
+    await item(labels[0]).uncheck();
+    await assertParts([2, 3]);
+    await item(labels[0]).check();
     const solutions = item("Show Solutions");
     const submissions = item("Show Submissions");
     const assertTabs = async (showSolutions, showSubmissions) => {
@@ -578,8 +614,7 @@ async function runHost(browser, host, popupUrl) {
   assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [["open", "one"], ["start", "one"]]);
   await valueIs(page, "one: Java template");
   for (const id of ["difficulty", "accepted", "rate"]) await assertVisible(page, "#" + id, false);
-  // The lone server-rendered badge keeps its row height until other badges mount.
-  assert.ok(await page.locator("#difficulty").evaluate(badge => badge.getBoundingClientRect().height > 0));
+  await assertHeaderCollapsed(page);
   for (const id of ["outside", "prose", "submissions"]) await assertVisible(page, "#" + id, true);
   for (const id of ["constraints", "follow-up", "fixed-actions"]) await assertVisible(page, "#" + id, true);
   assert.equal(await page.locator("[data-supplement]:visible").count(), 0);
@@ -603,11 +638,13 @@ async function runHost(browser, host, popupUrl) {
   assert.deepEqual(await page.evaluate(() => window.opens), ["one"]);
 
   await readout.click();
-  await page.evaluate(path => window.enter(path, { mountDelay: 1200, supplementDelay: 150 }), problem("two"));
+  await page.evaluate(path => window.enter(path, { mountDelay: 1200, headerDelay: 150, supplementDelay: 150 }), problem("two"));
   await assertVisible(page, "#difficulty", false);
   assert.equal(await readout.getAttribute("data-running"), "true");
   assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [["open", "one"], ["start", "one"]]);
   await valueIs(page, "two: Python3 template");
+  await assertVisible(page, "#header-hint", false);
+  await assertHeaderCollapsed(page);
   await assertVisible(page, "#hint-2", false);
   await assertVisible(page, "#details", false);
   await assertVisible(page, "#fixed-actions", true);
