@@ -2,7 +2,7 @@
   display: none !important;
 }
 
-/* Preserve the server-rendered row height while the other badges load. */
+/* Preserve the layout for a standalone badge outside the native chip row. */
 [data-lc-zen-hidden="difficulty"]:only-child {
   visibility: hidden !important;
 }

@@ -19,7 +19,7 @@ Start each LeetCode problem with fresh starter code, an optional auto-start time
       <p><em>Submissions and Auto-start timer are on, with Countdown set to the default 25 minutes.</em></p>
     </td>
     <td valign="top">
-      <p>Click the LC Zen Mode icon in the Chrome toolbar to show or hide difficulty, accepted count, and acceptance rate independently.</p>
+      <p>Click the LC Zen Mode icon in the Chrome toolbar to show or hide accepted count and acceptance rate independently. Show difficulty controls the entire header chip row, including topics, companies, hints, and translation when available.</p>
       <p><strong>Show supplemental section</strong> restores the content below the statement, including the interview poll, topics, companies, hints, similar problems, discussion, contributors, and the statement footer. The statement, constraints, follow-ups, and fixed action toolbar stay visible.</p>
       <p>The four statement switches are off by default. <strong>Show Solutions</strong> reveals editorial and community solution tabs where available. <strong>Show Submissions</strong> works independently. Both switches are off by default. Run and Submit remain available. Your choices are saved in Chrome and persist across problems and page refreshes.</p>
     </td>
