@@ -366,7 +366,7 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
     if (!showHeader) await assertHeaderCollapsed(page);
   };
   try {
-    assert.equal(await popup.getByRole("switch").count(), 7);
+    assert.equal(await popup.getByRole("switch").count(), 8);
     for (const [index, label] of labels.entries()) {
       assert.equal(await item(label).isChecked(), false);
       await item(label).focus();
@@ -461,7 +461,7 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
 async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
   const popup = await browser.newPage();
   const autoStart = popup.getByRole("switch", { name: "Auto-start timer" });
-  const mode = popup.getByLabel("Timer mode");
+  const mode = popup.getByLabel("Start each visit with");
   const minutes = popup.getByLabel("Countdown minutes");
   const readout = page.locator("#native-readout");
   const waitForPreference = async (key, value) => popup.waitForFunction(async ({ key, value }) =>
@@ -593,6 +593,76 @@ async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
   }
 }
 
+async function checkStarterCodePopup(browser, popupUrl, page, origin, problem) {
+  const popup = await browser.newPage();
+  const starter = popup.getByRole("switch", { name: "Start with starter code" });
+  const openPopup = async () => {
+    await popup.goto(popupUrl);
+    await popup.waitForFunction(() => !document.querySelector("#startWithStarterCode").disabled);
+  };
+  const waitForSaved = value => popup.waitForFunction(async value =>
+    (await chrome.storage.local.get("startWithStarterCode")).startWithStarterCode === value, value);
+  const enter = (slug, options) => page.evaluate(({ path, options }) => window.enter(path, options),
+    { path: problem(slug), options });
+  const code = page.locator("#code");
+  try {
+    await openPopup();
+    assert.equal(await starter.isChecked(), true);
+    assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get("startWithStarterCode")), {});
+    const originalPreferences = await popup.evaluate(() => chrome.storage.local.get());
+
+    await page.goto(origin + problem("starter-settings"));
+    await valueIs(page, "starter-settings: Java template");
+    await enter("pending", { reset: false });
+    await page.waitForSelector("#toolbar[data-problem='pending']");
+    await page.waitForFunction(() => window.stopwatchEvents.some(([action, slug]) =>
+      action === "start" && slug === "pending"));
+    await starter.uncheck();
+    await waitForSaved(false);
+    await page.evaluate(() => window.addReset());
+    await valueIs(page, "pending: Python3 template");
+    await openPopup();
+    assert.equal(await starter.isChecked(), false);
+    assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get()), {
+      ...originalPreferences, startWithStarterCode: false,
+    });
+
+    await page.goto(origin + problem("draft"));
+    await timerAtLeast(page, 1);
+    assert.equal(await code.inputValue(), "saved draft");
+    assert.deepEqual(await page.evaluate(() => window.opens), []);
+    await code.fill("current edits");
+    await page.evaluate(() => history.pushState(null, "", "/problems/draft/submissions/"));
+    assert.equal(await code.inputValue(), "current edits");
+    await enter("other");
+    await page.waitForSelector("#toolbar[data-problem='other']");
+    await enter("draft");
+    await page.waitForSelector("#toolbar[data-problem='draft']");
+    await timerAtLeast(page, 1);
+    assert.equal(await code.inputValue(), "saved draft");
+    assert.deepEqual(await page.evaluate(() => window.opens), []);
+    await page.reload();
+    await timerAtLeast(page, 1);
+    assert.equal(await code.inputValue(), "saved draft");
+    assert.deepEqual(await page.evaluate(() => window.opens), []);
+
+    await enter("deferred", { reset: false });
+    await page.waitForSelector("#toolbar[data-problem='deferred']");
+    await starter.check();
+    await waitForSaved(true);
+    await page.evaluate(() => window.addReset());
+    await timerAtLeast(page, 1);
+    assert.equal(await code.inputValue(), "saved draft");
+    assert.deepEqual(await page.evaluate(() => window.opens), []);
+    await enter("draft", { language: "Java" });
+    await valueIs(page, "draft: Java template");
+    assert.deepEqual(await page.evaluate(() => window.opens), ["draft"]);
+  } finally {
+    await popup.evaluate(() => chrome.storage.local.remove("startWithStarterCode"));
+    await popup.close();
+  }
+}
+
 async function runHost(browser, host, popupUrl) {
   const page = await browser.newPage();
   const errors = [];
@@ -710,6 +780,7 @@ async function runHost(browser, host, popupUrl) {
   await page.locator("#native-more").click();
   assert.equal(await page.locator("#stopwatch-setup").evaluate(dialog => getComputedStyle(dialog).opacity), "1");
   await checkCountdownPopup(browser, popupUrl, page, origin, problem);
+  await checkStarterCodePopup(browser, popupUrl, page, origin, problem);
   assert.deepEqual(errors, []);
   await page.close();
   console.log(host + " passed: native stopwatch and countdown, SPA re-entry, tab visibility, Run and Submit, popup persistence, editor reset and input protection");

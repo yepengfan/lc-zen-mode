@@ -8,23 +8,33 @@
   <script src="popup.js" defer></script>
 </head>
 <body>
-  <h1>Problem statement</h1>
-  <label>Show difficulty <input type="checkbox" role="switch" id="showDifficulty" disabled></label>
-  <label>Show accepted count <input type="checkbox" role="switch" id="showAcceptedCount" disabled></label>
-  <label>Show acceptance rate <input type="checkbox" role="switch" id="showAcceptanceRate" disabled></label>
-  <label>Show supplemental section <input type="checkbox" role="switch" id="showSupplement" disabled></label>
-  <h2>Problem tabs</h2>
-  <label>Show Solutions <input type="checkbox" role="switch" id="showSolutions" disabled></label>
-  <label>Show Submissions <input type="checkbox" role="switch" id="showSubmissions" disabled></label>
-  <h2>Timer</h2>
-  <label>Auto-start timer <input type="checkbox" role="switch" id="autoStartTimer" checked disabled></label>
-  <label>Timer mode
-    <select id="timerMode" disabled>
-      <option value="stopwatch">Stopwatch</option>
-      <option value="countdown">Countdown</option>
-    </select>
-  </label>
-  <label hidden>Countdown minutes <input type="number" id="countdownMinutes" min="1" max="600" value="25" required disabled></label>
+  <section>
+    <h1>Problem statement</h1>
+    <label>Show difficulty <input type="checkbox" role="switch" id="showDifficulty" disabled></label>
+    <label>Show accepted count <input type="checkbox" role="switch" id="showAcceptedCount" disabled></label>
+    <label>Show acceptance rate <input type="checkbox" role="switch" id="showAcceptanceRate" disabled></label>
+    <label>Show supplemental section <input type="checkbox" role="switch" id="showSupplement" disabled></label>
+  </section>
+  <section>
+    <h2>Problem tabs</h2>
+    <label>Show Solutions <input type="checkbox" role="switch" id="showSolutions" disabled></label>
+    <label>Show Submissions <input type="checkbox" role="switch" id="showSubmissions" disabled></label>
+  </section>
+  <section>
+    <h2>Code editor</h2>
+    <label>Start with starter code <input type="checkbox" role="switch" id="startWithStarterCode" checked disabled></label>
+  </section>
+  <section>
+    <h2>Timer</h2>
+    <label>Auto-start timer <input type="checkbox" role="switch" id="autoStartTimer" checked disabled></label>
+    <label>Start each visit with
+      <select id="timerMode" disabled>
+        <option value="stopwatch">Stopwatch</option>
+        <option value="countdown">Countdown</option>
+      </select>
+    </label>
+    <label hidden>Countdown minutes <input type="number" id="countdownMinutes" min="1" max="600" value="25" required disabled></label>
+  </section>
   <p role="status" hidden></p>
 </body>
 </html>

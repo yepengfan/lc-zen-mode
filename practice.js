@@ -31,7 +31,8 @@
   const initialSlug = route(location.pathname);
   const defaults = {
     showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false,
-    showSolutions: false, showSubmissions: false, autoStartTimer: true, timerMode: "stopwatch", countdownMinutes: 25,
+    showSolutions: false, showSubmissions: false, startWithStarterCode: true,
+    autoStartTimer: true, timerMode: "stopwatch", countdownMinutes: 25,
   };
   const preferences = { ...defaults };
   const preferenceKeys = Object.keys(preferences);
@@ -42,6 +43,7 @@
   let frame = 0;
   let stopwatchMenu;
   let timerPreferences;
+  let preferencesLoaded = false;
 
   function text(element) {
     return element.textContent.trim().replace(/\s+/g, " ");
@@ -240,7 +242,7 @@
   }
 
   function updateReset(visit) {
-    if (visit.reset === "finished") return;
+    if (visit.reset === "loading" || visit.reset === "finished") return;
     const now = performance.now();
 
     if (visit.reset === "confirming") {
@@ -420,7 +422,11 @@
     if (!slug) return;
     // A document first opened on a listing can retain its DOM during SPA entry.
     const needsTitle = previouslyVisited || slug !== initialSlug;
-    visit = { slug, needsTitle, hidden: retained || new Map(), reset: "waiting", timer: timerPreferences };
+    visit = {
+      slug, needsTitle, hidden: retained || new Map(),
+      reset: preferencesLoaded ? initialResetState() : "loading",
+      timer: timerPreferences,
+    };
     previouslyVisited = true;
     observer.observe(document, {
       subtree: true,
@@ -498,6 +504,18 @@
     preferences[key] = typeof value === typeof defaults[key] ? value : defaults[key];
   }
 
+  function initialResetState() {
+    return preferences.startWithStarterCode ? "waiting" : "finished";
+  }
+
+  function finishLoadingPreferences() {
+    preferencesLoaded = true;
+    // Input can finish the reset while storage is loading. Preserve that decision.
+    if (visit?.reset === "loading") visit.reset = initialResetState();
+    refreshVisibility();
+    refreshTimerPreferences();
+  }
+
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     for (const key of preferenceKeys) {
@@ -506,15 +524,16 @@
       setPreference(key, changes[key].newValue);
     }
     refreshVisibility();
-    if (timerPreferences) refreshTimerPreferences();
+    if (timerPreferences && ["autoStartTimer", "timerMode", "countdownMinutes"].some(key => key in changes)) {
+      refreshTimerPreferences();
+    }
   });
   chrome.storage.local.get(preferenceKeys).then(settings => {
     for (const key of preferenceKeys) {
       if (!changedPreferences.has(key)) setPreference(key, settings[key]);
     }
-    refreshVisibility();
-    refreshTimerPreferences();
-  }, refreshTimerPreferences);
+    finishLoadingPreferences();
+  }, finishLoadingPreferences);
 
   for (const type of ["pointerdown", "keydown", "beforeinput", "compositionstart", "paste", "cut", "drop"]) {
     document.addEventListener(type, protectEdits, true);
