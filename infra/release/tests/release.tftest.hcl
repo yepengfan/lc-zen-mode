@@ -88,7 +88,7 @@ run "release_identity" {
         assertion.repository_owner_id == '12345' &&
         assertion.repository_id == '67890' &&
         assertion.ref == 'refs/heads/main' &&
-        assertion.event_name == 'workflow_dispatch' &&
+        (assertion.event_name == 'workflow_dispatch' || assertion.event_name == 'workflow_run') &&
         assertion.workflow_ref == 'yepengfan/lc-zen-mode/.github/workflows/release.yml@refs/heads/main' &&
         assertion.environment == 'production'
       CEL

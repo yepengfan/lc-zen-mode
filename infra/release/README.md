@@ -2,7 +2,7 @@
 
 This Terraform root owns the dedicated Google Cloud release project, its private Terraform state bucket and its Chrome Web Store release identity. Use a new, globally unique `project_id`. Leave the former `DELETE_REQUESTED` project alone. Keep one state lineage for this root from first apply through migration.
 
-The dedicated pool's only provider matches the [manual release workflow in PR #8](https://github.com/yepengfan/lc-zen-mode/pull/8). It checks the numeric owner and repository IDs, `refs/heads/main`, `workflow_dispatch`, the exact `release.yml` workflow ref and the `production` environment. The only release IAM grant is `roles/iam.workloadIdentityUser` on the release service account for the exact repository subject in that pool. Keep the pool dedicated to this provider because IAM principals are scoped to the pool. The release service account uses short-lived credentials and gets Chrome access through the publisher dashboard.
+The dedicated pool's only provider checks the numeric owner and repository IDs, `refs/heads/main`, the exact `release.yml` workflow ref and the `production` environment. It accepts `workflow_run` for automatic releases after source CI and `workflow_dispatch` for read-only verification. The only release IAM grant is `roles/iam.workloadIdentityUser` on the release service account for the exact repository subject in that pool. Keep the pool dedicated to this provider because IAM principals are scoped to the pool. The release service account uses short-lived credentials and gets Chrome access through the publisher dashboard.
 
 ## Prepare the bootstrap identity and state
 
