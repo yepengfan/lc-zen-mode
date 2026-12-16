@@ -64,7 +64,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     assertion.repository_owner_id == '${var.github_owner_id}' &&
     assertion.repository_id == '${var.github_repository_id}' &&
     assertion.ref == 'refs/heads/main' &&
-    assertion.event_name == 'workflow_dispatch' &&
+    (assertion.event_name == 'workflow_dispatch' || assertion.event_name == 'workflow_run') &&
     assertion.workflow_ref == 'yepengfan/lc-zen-mode/.github/workflows/release.yml@refs/heads/main' &&
     assertion.environment == 'production'
   CEL

@@ -12,12 +12,12 @@
    assertion.repository_owner_id == 'OWNER_ID' &&
    assertion.repository_id == 'REPOSITORY_ID' &&
    assertion.ref == 'refs/heads/main' &&
-   (assertion.event_name == 'workflow_run' || assertion.event_name == 'workflow_dispatch') &&
+   (assertion.event_name == 'workflow_dispatch' || assertion.event_name == 'workflow_run') &&
    assertion.workflow_ref == 'OWNER/REPOSITORY/.github/workflows/release.yml@refs/heads/main' &&
    assertion.environment == 'production'
    ```
 
-   The existing provider accepts `workflow_dispatch` for the manual verification job. Before approving an automatic release, have the infrastructure owner review and apply a separate Terraform change to the event clause above. Keep the same numeric IDs, branch, workflow path, environment, service account, and IAM binding. GitHub issues `event_name=workflow_run` for the release workflow even though the source CI event was `push`. [GitHub OIDC claims](https://docs.github.com/en/actions/reference/security/oidc)
+   A provider configured for manual releases accepts `workflow_dispatch` only. Before approving the first automatic release, have the infrastructure owner review and apply the [provider event-condition update](../infra/release/main.tf). Expect a single in-place change to the provider's condition. Keep the same numeric IDs, branch, workflow path, environment, service account, and IAM binding. GitHub issues `event_name=workflow_run` for the release workflow even though the source CI event was `push`. [GitHub OIDC claims](https://docs.github.com/en/actions/reference/security/oidc)
 
 6. Add these secrets to GitHub's `production` environment so their values are masked in workflow logs.
 
