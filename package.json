@@ -3,8 +3,8 @@
   "version": "0.1.4",
   "private": true,
   "scripts": {
-    "check": "node --check practice.js && node --check popup.js && node --check test/browser.cjs && node test/manifest.cjs",
-    "test": "node test/browser.cjs"
+    "check": "node --check practice.js && node --check popup.js && node --check test/browser.cjs && node --check test/popup.cjs && node test/manifest.cjs",
+    "test": "node test/popup.cjs && node test/browser.cjs"
   },
   "devDependencies": {
     "playwright": "1.65.2"
