@@ -15,13 +15,14 @@ Choose how your editor starts, use an optional auto-start timer, and solve with 
 <table>
   <tr>
     <td valign="top">
-      <img src="docs/images/popup-controls.png" width="304" alt="LC Zen Mode popup with Start with starter code, Show Submissions, and Auto-start timer on, and Countdown set to 25 minutes">
+      <img src="docs/images/popup-controls.png" width="304" alt="LC Zen Mode popup with a Reset button beside the Problem statement heading, Start with starter code, Show Submissions, and Auto-start timer on, and Countdown set to 25 minutes">
       <p><em>Starter code, submissions, and auto-start are on, with Countdown set to 25 minutes.</em></p>
     </td>
     <td valign="top">
       <p>Click the LC Zen Mode icon in the Chrome toolbar to show or hide accepted count and acceptance rate independently. Show difficulty controls the entire header chip row, including topics, companies, hints, and translation when available.</p>
       <p><strong>Show supplemental section</strong> restores the content below the statement, including the interview poll, topics, companies, hints, similar problems, discussion, contributors, and the statement footer. The statement, constraints, follow-ups, and fixed action toolbar stay visible.</p>
       <p>The four statement switches are off by default. <strong>Show Solutions</strong> reveals editorial and community solution tabs where available. <strong>Show Submissions</strong> works independently. Both switches are off by default. Run and Submit remain available. Your choices are saved in Chrome and persist across problems and page refreshes.</p>
+      <p><strong>Reset</strong>, beside the Problem statement heading, turns all eight switches back to their defaults in one click. Open problems update right away, just as when you flip a switch. Reset leaves the timer mode and Countdown minutes as they are, and it is unavailable while every switch is already at its default.</p>
     </td>
   </tr>
 </table>
@@ -51,7 +52,9 @@ npx playwright install chromium --no-shell
 npm test
 ```
 
-The browser tests cover starting the built-in stopwatch and a custom countdown, default and saved auto-start settings, manual timing with auto-start disabled, and preserving the current clock when settings change. They also exercise independent tab visibility with Run and Submit available, native supplemental controls, starter-code defaults and persistence, next-visit behavior, draft preservation, editor input protection, delayed rendering, and browser history navigation.
+The popup tests run `popup.html` on its own against in-memory storage with a controlled clock. They cover Reset restoring every switch, the 1.5 second Done state, Reset being unavailable at the defaults and available again after a change, write ordering, failure recovery, and matching defaults between the popup and the content script.
+
+The browser tests cover starting the built-in stopwatch and a custom countdown, default and saved auto-start settings, manual timing with auto-start disabled, and preserving the current clock when settings change. They also check that Reset updates open problem pages and keeps the timer mode and duration, and they exercise independent tab visibility with Run and Submit available, native supplemental controls, starter-code defaults and persistence, next-visit behavior, draft preservation, editor input protection, delayed rendering, and browser history navigation.
 
 </details>
 

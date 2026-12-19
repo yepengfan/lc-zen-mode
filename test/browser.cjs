@@ -663,6 +663,105 @@ async function checkStarterCodePopup(browser, popupUrl, page, origin, problem) {
   }
 }
 
+async function checkResetPopup(browser, popupUrl, page, origin, problem) {
+  const popup = await browser.newPage();
+  const reset = popup.locator("#reset");
+  const item = name => popup.getByRole("switch", { name });
+  const mode = popup.getByLabel("Start each visit with");
+  const minutes = popup.getByLabel("Countdown minutes");
+  const storage = () => popup.evaluate(() => chrome.storage.local.get());
+  const waitForStorage = expected => popup.waitForFunction(async expected =>
+    JSON.stringify(await chrome.storage.local.get()) === JSON.stringify(expected), expected);
+  const openPopup = async () => {
+    await popup.goto(popupUrl);
+    await popup.waitForFunction(() => !document.querySelector("input").disabled);
+  };
+  const assertResetDisabled = async disabled => {
+    assert.equal(await reset.textContent(), "Reset");
+    assert.equal(await reset.isDisabled(), disabled);
+    assert.equal(await reset.getAttribute("title"),
+      disabled ? "All toggles are at their defaults" : "Reset all toggles to their defaults");
+  };
+  const changed = ["Show difficulty", "Show supplemental section", "Show Solutions", "Show Submissions"];
+  const defaultOn = ["Start with starter code", "Auto-start timer"];
+  const assertDefaults = async () => {
+    assert.equal(await popup.getByRole("switch", { checked: true }).count(), 2);
+    for (const name of defaultOn) assert.equal(await item(name).isChecked(), true);
+  };
+  try {
+    await openPopup();
+    await page.goto(origin + problem("reset"));
+    await valueIs(page, "reset: Java template");
+    // Every toggle starts at its default, so there is nothing to reset.
+    assert.deepEqual(await storage(), Object.fromEntries(
+      ["showDifficulty", "showAcceptedCount", "showAcceptanceRate", "showSupplement", "showSolutions", "showSubmissions"]
+        .map(key => [key, false])));
+    await assertDefaults();
+    await assertResetDisabled(true);
+
+    await mode.selectOption("countdown");
+    await minutes.fill("7");
+    await item("Show difficulty").check();
+    await assertResetDisabled(false);
+    await item("Show difficulty").uncheck();
+    await assertResetDisabled(true);
+
+    for (const name of changed) await item(name).check();
+    for (const name of defaultOn) await item(name).uncheck();
+    await assertResetDisabled(false);
+    await waitForStorage({
+      showDifficulty: true, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: true,
+      showSolutions: true, showSubmissions: true, autoStartTimer: false, timerMode: "countdown",
+      countdownMinutes: 7, startWithStarterCode: false,
+    });
+    for (const selector of ["#difficulty", "#topics", "#solutions-tab", "#submissions-tab"]) {
+      await assertVisible(page, selector, true);
+    }
+
+    const clicked = Date.now();
+    await reset.click();
+    assert.equal(await reset.textContent(), "Done");
+    assert.equal(await reset.isEnabled(), true);
+    await assertDefaults();
+    assert.equal(await mode.inputValue(), "countdown");
+    assert.equal(await minutes.inputValue(), "7");
+    // Reset removes the toggle keys and leaves the timer mode and duration alone.
+    await waitForStorage({ timerMode: "countdown", countdownMinutes: 7 });
+    for (const selector of ["#difficulty", "#topics", "#solutions-tab", "#submissions-tab"]) {
+      await assertVisible(page, selector, false);
+    }
+    await assertHeaderCollapsed(page);
+    await popup.waitForFunction(() => document.querySelector("#reset").textContent === "Reset");
+    assert.ok(Date.now() - clicked >= 1500, "Done must show for 1.5 s");
+    await assertResetDisabled(true);
+
+    // The next visit uses the restored starter code and auto-start defaults with the kept countdown.
+    await page.evaluate(path => window.enter(path, { language: "Java" }), problem("after-reset"));
+    await valueIs(page, "after-reset: Java template");
+    await page.waitForFunction(() => window.stopwatchEvents.some(([action, slug]) => action === "countdown" && slug === "after-reset"));
+    assert.deepEqual((await page.evaluate(() => window.stopwatchEvents)).at(-1), ["countdown", "after-reset", [0, 7]]);
+
+    await openPopup();
+    await assertDefaults();
+    await assertResetDisabled(true);
+    assert.equal(await mode.inputValue(), "countdown");
+    assert.equal(await minutes.inputValue(), "7");
+    await item("Show Solutions").check();
+    await assertResetDisabled(false);
+    await assertVisible(page, "#solutions-tab", true);
+    await reset.focus();
+    await popup.keyboard.press("Enter");
+    assert.equal(await reset.textContent(), "Done");
+    await assertVisible(page, "#solutions-tab", false);
+    await waitForStorage({ timerMode: "countdown", countdownMinutes: 7 });
+    await popup.waitForFunction(() => document.querySelector("#reset").disabled);
+    await assertDefaults();
+  } finally {
+    await popup.evaluate(() => chrome.storage.local.clear());
+    await popup.close();
+  }
+}
+
 async function runHost(browser, host, popupUrl) {
   const page = await browser.newPage();
   const errors = [];
@@ -781,9 +880,10 @@ async function runHost(browser, host, popupUrl) {
   assert.equal(await page.locator("#stopwatch-setup").evaluate(dialog => getComputedStyle(dialog).opacity), "1");
   await checkCountdownPopup(browser, popupUrl, page, origin, problem);
   await checkStarterCodePopup(browser, popupUrl, page, origin, problem);
+  await checkResetPopup(browser, popupUrl, page, origin, problem);
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(host + " passed: native stopwatch and countdown, SPA re-entry, tab visibility, Run and Submit, popup persistence, editor reset and input protection");
+  console.log(host + " passed: native stopwatch and countdown, SPA re-entry, tab visibility, Run and Submit, popup persistence and reset, editor reset and input protection");
 }
 
 async function main() {

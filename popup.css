@@ -26,6 +26,19 @@ h2 {
   line-height: 22px;
 }
 
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 7px;
+}
+
+.heading h1 {
+  margin: 0;
+  white-space: nowrap;
+}
+
 section + section {
   margin-top: 15px;
 }
@@ -76,7 +89,8 @@ input[type="checkbox"]:checked::before {
 }
 
 select,
-input[type="number"] {
+input[type="number"],
+button {
   box-sizing: border-box;
   border: 1px solid GrayText;
   border-radius: 6px;
@@ -94,12 +108,29 @@ input[type="number"] {
   width: 55px;
 }
 
-:is(input, select):focus-visible {
+button {
+  /* A fixed width lets "Reset" and "Done" swap without shifting the heading. */
+  width: 52px;
+  /* Negative block margins keep the heading row at its 22px line height. */
+  margin: -3px 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button:enabled:hover {
+  border-color: CanvasText;
+}
+
+button[data-done] {
+  pointer-events: none;
+}
+
+:is(input, select, button):focus-visible {
   outline: 2px solid Highlight;
   outline-offset: 3px;
 }
 
-:is(input, select):disabled {
+:is(input, select, button):disabled {
   opacity: .55;
   cursor: default;
 }
