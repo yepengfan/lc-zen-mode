@@ -14,7 +14,7 @@ function problemPage(chinese) {
     startStopwatch: "Start Stopwatch", startTimer: "Start Timer", endTimer: "Reset Timer", close: "Close",
   };
   return `<!doctype html><meta charset="utf-8"><title>Attempt fixture</title><style>
-      body { margin: 0; } nav { display: flex; height: 48px; } nav ul { display: flex; margin: 0; padding: 0; }
+      body { margin: 0; } nav { display: flex; height: 48px; } nav ul { display: flex; margin: 0; padding: 0; } nav svg { width: 12px; height: 12px; }
       #qd-content { position: relative; width: 1200px; height: 600px; }
       .flexlayout__layout { position: absolute; inset: 0; overflow: hidden; }
       .flexlayout__tabset_tabbar_inner { display: flex; height: 36px; } .flexlayout__tab { overflow: hidden; width: var(--width); height: var(--height); }

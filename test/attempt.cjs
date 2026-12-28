@@ -263,6 +263,35 @@ async function runHost(browser, host, popupUrl) {
       await page.waitForTimeout(settled);
       assert.equal(await page.locator("#readout").textContent(), "00:00:00");
       await assertSolved(page, false, "with an old finished clock");
+
+      // Neither is one still running from the problem before, also after a refresh or a pause.
+      await page.locator("#clock-reset").click();
+      const startCountdown = async () => {
+        // The page keeps showing its notice for a moment after it was closed.
+        await page.waitForTimeout(400);
+        await page.locator("#clock-more").click();
+        await page.locator("#clock-dialog [data-mode='timer']").click();
+        await page.locator("#clock-dialog > button").click();
+        await page.waitForFunction(() => /^(?:Pause|暂停)$/.test(document.querySelector("#readout").getAttribute("aria-label")));
+      };
+      await startCountdown();
+      await page.evaluate(() => window.enter("leftover-clock"));
+      await page.waitForFunction(() => document.querySelector("#code").value === "leftover-clock template");
+      await page.waitForTimeout(settled);
+      await page.locator("#readout").click();
+      await page.locator("#readout").click();
+      await finishCountdown(page);
+      await page.locator("#clock-dialog[data-notice]").waitFor();
+      await page.waitForTimeout(settled);
+      await assertSolved(page, false, "with a countdown left running from another problem");
+
+      // One started by hand in this attempt is.
+      await page.locator("#clock-dialog button").click();
+      await page.locator("#clock-reset").click();
+      await startCountdown();
+      await finishCountdown(page);
+      await page.locator("#clock-dialog[data-notice]").waitFor();
+      await assertSolved(page, true, "at zero of a countdown started by hand");
       await popup.evaluate(() => chrome.storage.local.clear());
       await page.close();
     },

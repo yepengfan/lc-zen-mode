@@ -317,21 +317,23 @@
     return Array.from(document.querySelectorAll(dialogSelector)).some(dialog => dialog !== notice && visible(dialog));
   }
 
-  // LeetCode shares one clock between problems, so an old countdown can still read zero here.
-  // Only a clock seen in use during this attempt can finish it.
+  // LeetCode shares one clock between problems, so a countdown from an earlier one can still run or
+  // read zero here. Only a clock this attempt has seen unused and then in use can finish it.
   function updateCountdown(visit) {
-    if (visit.attempt.solved || !visit.attempt.timer) return;
+    if (visit.attempt.solved) return;
     const root = visit.stopwatchRoot?.isConnected ? visit.stopwatchRoot : findStopwatch();
     if (!root) return;
-    visit.stopwatchRoot = root;
+    // Until then, the setup uses this to notice a clock that has just mounted.
+    if (visit.stopwatchFinished) visit.stopwatchRoot = root;
     if (countdownFinished(root)) {
       if (visit.attempt.counting) solve(visit);
-    } else if (!visit.attempt.counting) {
-      const readout = root.querySelector(stopwatchReadout);
-      if (readout && !unusedLabel.test(readout.getAttribute("aria-label"))) {
-        updateAttempt(visit, { counting: true });
-      }
+      return;
     }
+    if (visit.attempt.counting) return;
+    const readout = root.querySelector(stopwatchReadout);
+    if (!readout) return;
+    if (unusedLabel.test(readout.getAttribute("aria-label"))) visit.clockUnused = true;
+    else if (visit.clockUnused && visit.attempt.timer) updateAttempt(visit, { counting: true });
   }
 
   // Submit posts to the problem and then polls the new submission's id. Run does neither.
