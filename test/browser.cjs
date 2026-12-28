@@ -1,11 +1,5 @@
 const assert = require("node:assert/strict");
-const { mkdtemp, rm } = require("node:fs/promises");
-const { tmpdir } = require("node:os");
-const { join, resolve } = require("node:path");
-const { chromium } = require("playwright");
-
-const extension = resolve(process.env.LC_ZEN_EXTENSION_DIR ?? resolve(__dirname, ".."));
-const manifest = require(resolve(extension, "manifest.json"));
+const { withExtension } = require("./harness.cjs");
 
 function fixture(chinese) {
   const labels = chinese ? {
@@ -333,20 +327,6 @@ async function timerAtLeast(page, seconds) {
   }, seconds, { timeout: 6000 });
 }
 
-async function popupURL(browser) {
-  const page = await browser.newPage();
-  try {
-    await page.goto("chrome://extensions/");
-    const item = page.locator("extensions-item").filter({ hasText: manifest.name });
-    await item.waitFor();
-    const id = await item.getAttribute("id");
-    assert.match(id, /^[a-p]{32}$/);
-    return `chrome-extension://${id}/${manifest.action.default_popup}`;
-  } finally {
-    await page.close();
-  }
-}
-
 async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
   const labels = ["Show difficulty", "Show accepted count", "Show acceptance rate", "Show supplemental section"];
   const parts = ["#difficulty", "#accepted", "#rate", "#topics"];
@@ -366,7 +346,7 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
     if (!showHeader) await assertHeaderCollapsed(page);
   };
   try {
-    assert.equal(await popup.getByRole("switch").count(), 8);
+    assert.equal(await popup.getByRole("switch").count(), 9);
     for (const [index, label] of labels.entries()) {
       assert.equal(await item(label).isChecked(), false);
       await item(label).focus();
@@ -568,7 +548,13 @@ async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
     await page.waitForTimeout(500);
     assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), manualEvents);
     assert.equal(await readout.textContent(), manualElapsed);
+    // A refresh continues the attempt that began with auto-start off. The next visit uses the new setting.
     await page.reload();
+    await page.locator("#stopwatch-toggle").waitFor();
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), []);
+    await page.goto("about:blank");
+    await page.goto(origin + problem("off-countdown"));
     await page.waitForFunction(() => window.stopwatchEvents.length === 2);
     assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [
       ["open", "off-countdown"], ["countdown", "off-countdown", [0, 6]],
@@ -641,7 +627,8 @@ async function checkStarterCodePopup(browser, popupUrl, page, origin, problem) {
     await timerAtLeast(page, 1);
     assert.equal(await code.inputValue(), "saved draft");
     assert.deepEqual(await page.evaluate(() => window.opens), []);
-    await page.reload();
+    await page.goto("about:blank");
+    await page.goto(origin + problem("draft"));
     await timerAtLeast(page, 1);
     assert.equal(await code.inputValue(), "saved draft");
     assert.deepEqual(await page.evaluate(() => window.opens), []);
@@ -887,21 +874,9 @@ async function runHost(browser, host, popupUrl) {
 }
 
 async function main() {
-  const profile = await mkdtemp(join(tmpdir(), "lc-zen-mode-"));
-  let browser;
-  try {
-    browser = await chromium.launchPersistentContext(profile, {
-      channel: "chromium",
-      args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension],
-    });
-    const session = await browser.newCDPSession(browser.pages()[0]);
-    console.log((await session.send("Browser.getVersion")).product);
-    const popupUrl = await popupURL(browser);
+  await withExtension(async (browser, popupUrl) => {
     for (const host of ["leetcode.com", "leetcode.cn"]) await runHost(browser, host, popupUrl);
-  } finally {
-    await browser?.close();
-    await rm(profile, { recursive: true, force: true });
-  }
+  });
 }
 
 main().catch(error => {

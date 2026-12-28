@@ -48,7 +48,7 @@ label {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
+  min-height: 34px;
   cursor: pointer;
 }
 

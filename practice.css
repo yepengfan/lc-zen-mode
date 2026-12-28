@@ -18,6 +18,45 @@ html[data-lc-zen-problem]:not([data-lc-zen-show-submissions]) :is(
   display: none !important;
 }
 
+/* Keep the top bar button's place, so Run and Submit stay put when it returns. */
+html[data-lc-zen-problem]:not([data-lc-zen-show-navigation]) .ai-agent-guide:has([aria-label$=" Leet"]) {
+  visibility: hidden !important;
+}
+
+/* Problem navigation and the Leet AI entry points. LeetCode's own test ids, icons and class names
+   identify them because the labels differ between the two sites. */
+html[data-lc-zen-problem]:not([data-lc-zen-show-navigation]) :is(
+  nav:has(#ide-top-btns) div:has(> [role="button"] .fa-indent):has(> [data-e2e-locator="nav-next"]),
+  nav:has(#ide-top-btns) ul:has(> a[href="/"]) > li,
+  [role="button"][aria-label$=" Leet"]:not(.ai-agent-guide *),
+  [role="tooltip"][aria-live="polite"]:has([class*="leetText"]),
+  .z-50.bg-sd-popover:has(> button [class*="leetText"]),
+  .flexlayout__tab_button:has(> .flexlayout__tab_button_content > #ai-agent_tab),
+  .flexlayout__tab_button:first-child:has(> .flexlayout__tab_button_content > #ai-agent_tab) + .flexlayout__tabset_tab_divider,
+  .flexlayout__tabset_tab_divider:has(+ .flexlayout__tab_button > .flexlayout__tab_button_content > #ai-agent_tab),
+  [data-lc-zen-ai]
+) {
+  display: none !important;
+}
+
+/* ai-panel.js sets these while the Leet panel is hidden, so its space is not left empty. */
+.flexlayout__layout[data-lc-zen-grow] {
+  right: calc(-1 * var(--lc-zen-grow)) !important;
+}
+
+:has(> .flexlayout__layout[data-lc-zen-grow]) {
+  overflow: clip;
+}
+
+[data-lc-zen-fill] {
+  --width: var(--lc-zen-width) !important;
+  --height: var(--lc-zen-height) !important;
+  top: var(--lc-zen-top) !important;
+  left: var(--lc-zen-left) !important;
+  width: var(--lc-zen-width) !important;
+  height: var(--lc-zen-height) !important;
+}
+
 [data-lc-zen-automatic] {
   opacity: 0 !important;
 }

@@ -22,7 +22,7 @@
   "content_scripts": [
     {
       "matches": ["https://leetcode.com/*", "https://leetcode.cn/*"],
-      "js": ["practice.js"],
+      "js": ["ai-panel.js", "practice.js"],
       "css": ["practice.css"],
       "run_at": "document_start"
     }

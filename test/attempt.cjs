@@ -1,0 +1,435 @@
+// Attempts end to end: what a refresh continues, what unlocks solutions, navigation, and AI, and the AI panel's space.
+const assert = require("node:assert/strict");
+const { problemPage } = require("./attempt-page.cjs");
+const { withExtension } = require("./harness.cjs");
+
+const settled = 800; // Longer than every delay in the content scripts, for checks that nothing happens.
+const buttonOf = name => `.flexlayout__tab_button:has(#${name}_tab)`;
+
+async function runHost(browser, host, popupUrl) {
+  const chinese = host.endsWith(".cn");
+  const origin = "https://" + host;
+  const url = slug => `${origin}/problems/${slug}/description/`;
+  const errors = [];
+  await browser.route(origin + "/**", route => route.fulfill(route.request().resourceType() === "document"
+    ? { contentType: "text/html; charset=utf-8", body: route.request().url().includes("/problems/") ? problemPage(chinese) : "<!doctype html>List" }
+    : { contentType: "application/json", body: "{}" }));
+  const popup = await browser.newPage();
+  await popup.goto(popupUrl);
+  const settings = values => popup.evaluate(values => chrome.storage.local.set(values), values);
+
+  async function open(slug) {
+    const page = await browser.newPage();
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(url(slug));
+    return page;
+  }
+  const code = page => page.locator("#code");
+  const seconds = page => page.locator("#readout").evaluate(readout =>
+    readout.textContent.split(":").reduce((sum, part) => sum * 60 + Number(part), 0));
+  const events = page => page.evaluate(() => window.events);
+  const started = (page, slug, mode = "stopwatch", minutes = 1) => page.waitForFunction(([slug, mode, minutes]) =>
+    window.events.some(event => JSON.stringify(event) === JSON.stringify(["start", mode, minutes, slug]))
+      && document.querySelector("#code")?.value === slug + " template", [slug, mode, minutes], { timeout: 8000 });
+  const visible = (page, selector, expected, message) =>
+    page.locator(selector).first().waitFor({ state: expected ? "visible" : "hidden", timeout: 3000 })
+      .catch(() => assert.fail(`${selector} should be ${expected ? "visible" : "hidden"}: ${message}`));
+  const topBar = ["#problem-nav", "#logo-divider", "#ask"];
+  // Every selector that fades in when an attempt is solved, with how often it did.
+  const watchFades = page => page.evaluate(() => {
+    window.fades = [];
+    const sample = () => {
+      for (const animation of document.getAnimations()) {
+        if (animation.seen) continue;
+        animation.seen = true;
+        window.fades.push(animation.effect.target.id || animation.effect.target.className || animation.effect.target.dataset.key);
+      }
+      requestAnimationFrame(sample);
+    };
+    sample();
+  });
+  const fades = page => page.evaluate(() => window.fades);
+  const solutionTabs = [...(chinese ? [] : ["editorial"]), "solutions"].map(buttonOf);
+  async function assertSolved(page, solved, message) {
+    for (const selector of [...topBar, ...solutionTabs]) await visible(page, selector, solved, message);
+    // Submissions follow only their own switch, and the rest of the top bar always stays.
+    await visible(page, buttonOf("submissions"), false, message);
+    for (const selector of ["nav a", "#run", "#submit", "#note", "#clock"]) await visible(page, selector, true, message);
+  }
+  async function finishCountdown(page) {
+    // Skip most of the minute. The page restores its saved clock when it loads.
+    await page.addInitScript(() => {
+      if (localStorage.getItem("fixture.skip") !== "1") return;
+      localStorage.removeItem("fixture.skip");
+      localStorage.setItem("clock", JSON.stringify({ ...JSON.parse(localStorage.getItem("clock")), elapsed: 58 }));
+    });
+    await page.evaluate(() => localStorage.setItem("fixture.skip", "1"));
+    await page.reload();
+  }
+
+  const checks = {
+    async "a refresh continues the attempt and anything else starts a new one"() {
+      const page = await open("one");
+      await started(page, "one");
+      await code(page).fill("my work");
+      await page.waitForFunction(() => document.querySelector("#readout").textContent >= "00:00:02");
+      const before = await seconds(page);
+      await page.reload();
+      await page.waitForTimeout(settled);
+      assert.equal(await code(page).inputValue(), "my work");
+      assert.ok(await seconds(page) >= before);
+      assert.deepEqual(await events(page), [], "a refresh must not touch the code or the clock");
+      assert.match(await page.locator("#readout").getAttribute("aria-label"), /^(?:Pause|暂停)$/);
+
+      // A paused clock stays paused, also after a second refresh.
+      await page.locator("#readout").click();
+      const paused = await page.locator("#readout").textContent();
+      for (let refresh = 0; refresh < 2; refresh += 1) {
+        await page.reload();
+        await page.waitForTimeout(settled);
+        assert.equal(await page.locator("#readout").textContent(), paused);
+        assert.match(await page.locator("#readout").getAttribute("aria-label"), /^(?:Resume|继续)$/);
+        assert.equal(await code(page).inputValue(), "my work");
+        assert.deepEqual(await events(page), []);
+      }
+
+      // Another problem and back, within the page and through full page loads.
+      await page.evaluate(() => window.enter("two"));
+      await started(page, "two");
+      await code(page).fill("other work");
+      await page.evaluate(() => window.enter("one"));
+      await started(page, "one");
+      await code(page).fill("my work");
+      await page.goto(origin + "/problemset/");
+      await page.reload();
+      await page.goBack();
+      await started(page, "one");
+
+      // A closed and reopened tab.
+      await code(page).fill("my work");
+      await page.close();
+      const reopened = await open("one");
+      await started(reopened, "one");
+      await reopened.close();
+    },
+
+    async "a refresh before setup completes finishes the setup"() {
+      const page = await open("early");
+      await started(page, "early");
+      await page.evaluate(() => localStorage.setItem("fixture.setupDelay", "1500"));
+      await page.evaluate(() => localStorage.setItem("draft.slow", "old draft"));
+      await page.goto(url("slow"));
+      await page.waitForTimeout(300);
+      assert.deepEqual(await events(page), []);
+      await page.reload();
+      await started(page, "slow");
+      assert.equal((await events(page)).filter(([action]) => action === "code-reset").length, 1);
+
+      // Typing before the starter code arrives keeps that text, and the refresh still starts the clock.
+      await page.goto(url("typed"));
+      await code(page).press("End");
+      await page.keyboard.type(" kept");
+      const typed = await code(page).inputValue();
+      await page.reload();
+      await page.waitForFunction(() => window.events.some(([action]) => action === "start"));
+      assert.equal(await code(page).inputValue(), typed);
+      assert.equal((await events(page)).some(([action]) => action === "code-reset"), false);
+      await page.evaluate(() => localStorage.removeItem("fixture.setupDelay"));
+      await page.close();
+    },
+
+    async "timer and starter code settings changed during an attempt wait for the next one"() {
+      await settings({ autoStartTimer: false, startWithStarterCode: false });
+      const page = await open("manual");
+      await page.waitForTimeout(settled);
+      await settings({ autoStartTimer: true, startWithStarterCode: true, timerMode: "countdown", countdownMinutes: 3 });
+      await page.reload();
+      await page.waitForTimeout(settled);
+      assert.deepEqual(await events(page), []);
+      assert.equal(await code(page).inputValue(), "old draft");
+      await page.evaluate(() => window.enter("next"));
+      await started(page, "next", "timer", 3);
+      await popup.evaluate(() => chrome.storage.local.clear());
+      await page.close();
+    },
+
+    async "only a submission accepted in this attempt unlocks"() {
+      const page = await open("solve");
+      await started(page, "solve");
+      await assertSolved(page, false, "at the start");
+      const stillHidden = async message => {
+        await page.waitForTimeout(settled);
+        await assertSolved(page, false, message);
+      };
+      await page.evaluate(() => window.run());
+      await stillHidden("after Run");
+      await page.evaluate(() => window.openSubmission("90", "accepted"));
+      await stillHidden("after opening an old Accepted submission");
+      await page.evaluate(() => window.openSubmission("91", "accepted", true));
+      await stillHidden("after an old submission was checked again");
+      await page.evaluate(() => window.submit("101", "wrong"));
+      await stillHidden("after a wrong answer");
+      await page.evaluate(() => window.openSubmission("90", "accepted"));
+      await stillHidden("after opening an old Accepted submission following a wrong answer");
+      await page.reload();
+      await stillHidden("after a refresh on an old Accepted submission");
+
+      await watchFades(page);
+      const submitLeft = await page.locator("#submit").evaluate(button => button.getBoundingClientRect().left);
+      // Record where the result tab is, and whether solution tabs are missing, in every frame that shows the result.
+      await page.evaluate(() => {
+        window.frames = [];
+        const sample = () => {
+          const tab = document.querySelector(".flexlayout__tab_button:has(#submission-detail_tab)");
+          if (tab) window.frames.push([tab.getBoundingClientRect().left, Boolean(document.querySelector("[data-e2e-locator='submission-result']"))
+            === Boolean(document.querySelector("#solutions_tab").getClientRects().length)]);
+          requestAnimationFrame(sample);
+        };
+        document.querySelector("#description_tab").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        document.dispatchEvent(new MouseEvent("mouseup"));
+        window.closeSubmission();
+        sample();
+      });
+      await page.evaluate(() => window.submit("102", "accepted"));
+      await assertSolved(page, true, "after an Accepted submission");
+      await page.waitForTimeout(400);
+      const frames = await page.evaluate(() => window.frames);
+      assert.equal(new Set(frames.map(([left]) => left)).size, 1, "the result tab must not move when solution tabs return");
+      assert.ok(frames.every(([, together]) => together), "solution tabs return in the frame that shows Accepted");
+      assert.equal(await page.locator("#submit").evaluate(button => button.getBoundingClientRect().left), submitLeft, "Submit must not move");
+      const faded = await fades(page);
+      assert.equal(faded.length, chinese ? 3 : 4, `navigation, AI, and each solution tab fade once: ${faded}`);
+      assert.match(page.url(), /\/submissions\/102\/$/);
+      assert.match(await page.locator(buttonOf("submission-detail")).getAttribute("class"), /--selected/, "unlocking must not switch tabs");
+      await page.reload();
+      await watchFades(page);
+      await assertSolved(page, true, "after a refresh of a solved attempt");
+      await page.waitForTimeout(300);
+      assert.deepEqual(await fades(page), [], "a refresh must not fade");
+      await page.evaluate(() => window.submit("103", "wrong"));
+      await page.waitForTimeout(settled);
+      await assertSolved(page, true, "after a later wrong answer");
+      await page.evaluate(() => window.enter("unsolved"));
+      await assertSolved(page, false, "on the next problem");
+
+      // A refresh while the submission is judged still recognizes its result.
+      await started(page, "unsolved");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await watchFades(page);
+      await page.evaluate(() => window.submit("105", "accepted"));
+      await assertSolved(page, true, "with reduced motion");
+      await page.waitForTimeout(300);
+      assert.deepEqual(await fades(page), [], "reduced motion must not fade");
+      await page.evaluate(() => window.enter("judging"));
+      await started(page, "judging");
+      await page.evaluate(() => { window.submit("104", "accepted"); });
+      await page.waitForURL(/\/submissions\/104\/$/);
+      await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("lc-zen-attempt")).submissions.includes("104"));
+      await page.reload();
+      await assertSolved(page, true, "after a refresh during judging");
+      await page.close();
+    },
+
+    async "a countdown that reaches zero unlocks"() {
+      await settings({ timerMode: "countdown", countdownMinutes: 1 });
+      const page = await open("timed");
+      await started(page, "timed", "timer");
+      await code(page).fill("almost");
+      await finishCountdown(page);
+      await assertSolved(page, false, "while the countdown runs");
+      await page.locator("#clock-dialog[data-notice]").waitFor();
+      await assertSolved(page, true, "at zero");
+      assert.equal(await code(page).inputValue(), "almost");
+      await page.reload();
+      await page.waitForTimeout(settled);
+      await assertSolved(page, true, "after a refresh at zero");
+      assert.equal(await page.locator("#readout").textContent(), "00:00:00");
+      assert.deepEqual(await events(page), []);
+      assert.equal(await code(page).inputValue(), "almost");
+
+      // The finished clock and its notice must not leak into the next problem.
+      await page.evaluate(() => window.enter("after-zero"));
+      await started(page, "after-zero", "timer");
+      await assertSolved(page, false, "on the problem after a finished countdown");
+      assert.ok(await seconds(page) > 50);
+      assert.equal(await page.locator("#clock-dialog").count(), 0);
+
+      // With auto-start off, an old finished clock on screen is not this attempt's countdown.
+      await finishCountdown(page);
+      await page.locator("#clock-dialog[data-notice]").waitFor();
+      await settings({ autoStartTimer: false });
+      await page.evaluate(() => window.enter("stale-clock"));
+      await page.waitForFunction(() => document.querySelector("#code").value === "stale-clock template");
+      await page.waitForTimeout(settled);
+      assert.equal(await page.locator("#readout").textContent(), "00:00:00");
+      await assertSolved(page, false, "with an old finished clock");
+      await popup.evaluate(() => chrome.storage.local.clear());
+      await page.close();
+    },
+
+    async "the navigation switch works live, independently, and with Reset"() {
+      const page = await open("switch");
+      await started(page, "switch");
+      await popup.reload();
+      const navigation = popup.getByRole("switch", { name: "Show navigation and AI" });
+      await popup.waitForFunction(() => !document.querySelector("#showNavigation").disabled);
+      assert.equal(await navigation.isChecked(), false);
+      await watchFades(page);
+      await navigation.check();
+      for (const selector of topBar) await visible(page, selector, true, "with the switch on");
+      for (const selector of solutionTabs) await visible(page, selector, false, "with only navigation on");
+      await page.waitForTimeout(300);
+      assert.deepEqual(await fades(page), [], "a switch must not fade");
+      await popup.getByRole("switch", { name: "Show Solutions" }).check();
+      for (const selector of solutionTabs) await visible(page, selector, true, "with Show Solutions on");
+      await navigation.uncheck();
+      for (const selector of topBar) await visible(page, selector, false, "with the switch off");
+      for (const selector of solutionTabs) await visible(page, selector, true, "with only Show Solutions on");
+      await navigation.check();
+      await page.reload();
+      for (const selector of topBar) await visible(page, selector, true, "after a refresh");
+      await popup.locator("#reset").click();
+      assert.equal(await navigation.isChecked(), false);
+      await assertSolved(page, false, "after Reset");
+      assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get()), {});
+      await page.close();
+    },
+
+    async "hiding an open AI panel leaves no gap and keeps the saved layout and chat"() {
+      const page = await open("panel");
+      await started(page, "panel");
+      const frame = { width: 1200, height: 600 };
+      const panes = () => page.evaluate(() => {
+        const { x, y } = document.querySelector("#qd-content").getBoundingClientRect();
+        return [...document.querySelectorAll(".flexlayout__layout > *")].filter(pane => pane.getClientRects().length).map(pane => {
+          const box = pane.getBoundingClientRect();
+          return { key: pane.dataset.key, left: box.x - x, top: box.y - y, width: box.width, height: box.height };
+        });
+      });
+      const layout = () => page.evaluate(() => localStorage.getItem("layout"));
+      async function assertCovered(expected, message, size = frame) {
+        await visible(page, "#ai-agent-content", false, message);
+        // Panes and dividers must tile the visible frame exactly, and each pane's content must fill it.
+        await page.waitForFunction(([expected, size]) => {
+          const { x, y } = document.querySelector("#qd-content").getBoundingClientRect();
+          const boxes = [...document.querySelectorAll(".flexlayout__layout > *")].filter(pane => pane.getClientRects().length)
+            .map(pane => ({ key: pane.dataset.key, box: pane.getBoundingClientRect() }));
+          const outer = boxes.filter(({ key }) => !key.startsWith("content:"));
+          const covered = outer.reduce((sum, { box }) => sum + box.width * box.height, 0);
+          const inside = outer.every(({ box }) => box.left - x > -1 && box.top - y > -1
+            && box.right - x < size.width + 1 && box.bottom - y < size.height + 1);
+          const filled = boxes.filter(({ key }) => key.startsWith("tabset:")).every(({ box: tabset }) =>
+            boxes.some(({ key, box }) => key.startsWith("content:") && Math.abs(box.left - tabset.left) < 1 && Math.abs(box.top - tabset.top - 36) < 1
+              && Math.abs(box.width - tabset.width) < 1 && Math.abs(box.bottom - tabset.bottom) < 1));
+          const names = outer.filter(({ key }) => key.startsWith("tabset:")).length;
+          return names === expected && inside && filled && Math.abs(covered - size.width * size.height) < 1500;
+        }, [expected, size], { timeout: 3000 }).catch(async () => assert.fail(`${message}: ${JSON.stringify(await panes())}`));
+        await visible(page, "#ai-agent_tab", false, message);
+      }
+      const show = value => settings({ showNavigation: value });
+
+      // Opened in its usual place on the right, then hidden, dragged, resized, and refreshed.
+      await show(true);
+      await page.locator("#ask").click();
+      await page.locator("#chat").fill("my question");
+      assert.equal((await panes()).filter(({ key }) => key.startsWith("tabset:")).length, 4, "the panel opens as its own pane");
+      const saved = await layout();
+      await show(false);
+      await assertCovered(3, "panel on the right");
+      const [description, editor] = ["tabset:description", "tabset:code"].map(key => pane => pane.key.startsWith(key));
+      const halves = await panes();
+      assert.ok(Math.abs(halves.find(description).width - halves.find(editor).width) < 1, "equal panes stay equal");
+      assert.equal(await layout(), saved);
+
+      const divider = halves.find(({ key, height }) => key.startsWith("splitter:") && height === frame.height);
+      const { x, y } = await page.locator("#qd-content").boundingBox();
+      await page.mouse.move(x + divider.left + 4, y + 300);
+      await page.mouse.down();
+      await page.mouse.move(x + divider.left - 146, y + 300, { steps: 4 });
+      await page.mouse.up();
+      await assertCovered(3, "after dragging the divider");
+      const dragged = await panes();
+      assert.ok(Math.abs(halves.find(description).width - dragged.find(description).width - 150) < 2, "the divider follows the pointer");
+      assert.equal(JSON.parse(await layout()).children[2].weight, JSON.parse(saved).children[2].weight);
+
+      await page.evaluate(() => { document.querySelector("#qd-content").style.width = "900px"; });
+      await assertCovered(3, "in a narrower window", { width: 900, height: 600 });
+      const beforeRefresh = await layout();
+      await page.reload();
+      await assertCovered(3, "after a refresh");
+      assert.equal(await layout(), beforeRefresh);
+      await page.evaluate(() => window.submit("201", "accepted"));
+      await page.locator("#ai-agent-content").waitFor({ state: "visible" });
+      assert.equal((await panes()).filter(({ key }) => key.startsWith("tabset:")).length, 4, "the panel returns once solved");
+
+      await page.evaluate(() => window.enter("placements"));
+      await started(page, "placements");
+      const left = { weight: 40, tabs: ["description", "solutions", "submissions"], selected: 0 };
+      const right = [{ weight: 60, tabs: ["code"], selected: 0 }, { weight: 30, tabs: ["testcase", "result"], selected: 0 }];
+      const ai = { weight: 30, tabs: ["ai-agent"], selected: 0 };
+      for (const [message, children, expected] of [
+        ["on the left", [ai, left, { weight: 50, children: right }], 3],
+        ["in the middle", [left, ai, { weight: 50, children: right }], 3],
+        ["below the code", [left, { weight: 50, children: [...right, ai] }], 3],
+        ["above the code", [left, { weight: 50, children: [ai, ...right] }], 3],
+        ["between the code and the tests", [left, { weight: 50, children: [right[0], ai, right[1]] }], 3],
+        ["beside the description in its own row", [{ weight: 40, children: [left, ai] }, { weight: 50, children: right }], 3],
+      ]) {
+        await show(true);
+        await page.evaluate(children => window.setLayout({ children }), structuredClone(children));
+        await page.locator("#chat").fill("chat " + message);
+        const before = await panes();
+        const savedLayout = await layout();
+        await show(false);
+        await assertCovered(expected, "panel " + message);
+        await show(true);
+        await page.waitForFunction(count => [...document.querySelectorAll(".flexlayout__layout > *")]
+          .filter(pane => pane.getClientRects().length).length === count, before.length);
+        assert.deepEqual(await panes(), before, "the native layout returns with the panel " + message);
+        assert.equal(await layout(), savedLayout);
+        assert.equal(await page.locator("#chat").inputValue(), "chat " + message);
+      }
+
+      // Sharing a pane: a neighbor takes over, and the saved choice of tab survives a refresh.
+      await page.evaluate(children => window.setLayout({ children }),
+        [{ ...left, tabs: ["description", "ai-agent", "solutions", "submissions"], selected: 1 }, { weight: 50, children: right }]);
+      await show(false);
+      await assertCovered(3, "panel sharing the description pane");
+      assert.equal(await page.locator(".flexlayout__tabset_tab_divider:visible").count(), 1, "only the divider between the test tabs is left");
+      await page.locator("#description-content").waitFor({ state: "visible" });
+      await page.addInitScript(() => { window.savedLayout = localStorage.getItem("layout"); });
+      await page.reload();
+      assert.equal(await page.evaluate(() => JSON.parse(window.savedLayout).children[0].selected), 1);
+      await assertCovered(3, "a shared pane after a refresh");
+      await show(true);
+      await page.locator("#ai-agent-content").waitFor({ state: "visible" });
+
+      // Maximized: the other panes come back while solving, and the panel fills the frame again afterwards.
+      await page.evaluate(children => window.setLayout({ children }), [left, { weight: 50, children: right }, { ...ai, maximized: true }]);
+      await show(false);
+      await assertCovered(3, "maximized panel");
+      await show(true);
+      await page.waitForFunction(() => [...document.querySelectorAll(".flexlayout__tabset")].filter(pane => pane.getClientRects().length).length === 1);
+      assert.equal(await page.locator("#ai-agent-content").isVisible(), true);
+      await popup.evaluate(() => chrome.storage.local.clear());
+      await page.close();
+    },
+  };
+
+  for (const [name, check] of Object.entries(checks)) {
+    try {
+      await check();
+    } catch (error) {
+      throw new Error(`${host}: ${name}`, { cause: error });
+    }
+    console.log(`${host} ok - ${name}`);
+  }
+  assert.deepEqual(errors, []);
+}
+
+// Each site gets its own browser profile, so settings and storage cannot leak between them.
+Promise.all(["leetcode.com", "leetcode.cn"].map(host =>
+  withExtension((browser, popupUrl) => runHost(browser, host, popupUrl)))).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

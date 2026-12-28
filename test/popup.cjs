@@ -9,7 +9,7 @@ const root = resolve(__dirname, "..");
 const popupUrl = pathToFileURL(resolve(root, "popup.html")).href;
 const toggleIds = [
   "showDifficulty", "showAcceptedCount", "showAcceptanceRate", "showSupplement",
-  "showSolutions", "showSubmissions", "startWithStarterCode", "autoStartTimer",
+  "showSolutions", "showSubmissions", "showNavigation", "startWithStarterCode", "autoStartTimer",
 ];
 
 function practiceDefaults() {
@@ -93,6 +93,26 @@ const tests = {
     }
   },
 
+  async "the navigation switch sits under Show Submissions and the tallest state fits Chrome's 600px popup"(browser) {
+    const { page, close } = await openPopup(browser, { timerMode: "countdown" });
+    try {
+      const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Tabs and top bar" }) });
+      assert.deepEqual((await section.locator("label").allTextContents()).map(label => label.trim()),
+        ["Show Solutions", "Show Submissions", "Show navigation and AI"]);
+      const rows = await page.locator("label:visible").evaluateAll(labels => labels.map(label => label.getBoundingClientRect().height));
+      assert.deepEqual(rows, Array(11).fill(34));
+      const height = () => page.evaluate(() => document.body.getBoundingClientRect().height);
+      assert.ok(await height() <= 600);
+      const minutes = page.getByLabel("Countdown minutes");
+      await minutes.fill("0");
+      await minutes.blur();
+      assert.equal((await state(page)).status, "Choose between 1 and 600 minutes.");
+      assert.ok(await height() <= 600, `The popup is ${await height()}px tall with the error line`);
+    } finally {
+      await close();
+    }
+  },
+
   async "Reset is disabled when the popup opens at defaults"(browser) {
     for (const initial of [{}, { showDifficulty: false, startWithStarterCode: true, timerMode: "countdown", countdownMinutes: 9 }]) {
       const { page, close } = await openPopup(browser, initial);
@@ -141,7 +161,7 @@ const tests = {
       assert.equal(done.disabled, false);
       assert.deepEqual(done.toggles, {
         showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false,
-        showSolutions: false, showSubmissions: false, startWithStarterCode: true, autoStartTimer: true,
+        showSolutions: false, showSubmissions: false, showNavigation: false, startWithStarterCode: true, autoStartTimer: true,
       });
       assert.equal(done.timerMode, "countdown");
       assert.equal(done.countdownMinutes, "45");
