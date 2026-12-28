@@ -1,74 +1,140 @@
 :root {
   color-scheme: light dark;
-  font: 12px/1.4 Arial, sans-serif;
-  --switch-on: #181818;
-  --switch-thumb: #fff;
+  font: 13px/18px system-ui, sans-serif;
+  --page: #f3f3f5;
+  --group: #fff;
+  --text: #1f1f1f;
+  --muted: #636366;
+  --edge: #828287;
+  --hover: #0000000a;
+  --quiet: #0000000f;
+  --quiet-hover: #0000001c;
+  --on: #1f1f1f;
+  --thumb: #fff;
+  --focus: #0b57d0;
+  --error: #b3261e;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --switch-on: #eee;
-    --switch-thumb: #181818;
+    --page: #1c1c1e;
+    --group: #29292c;
+    --text: #f2f2f2;
+    --muted: #a8a8ad;
+    --edge: #8e8e93;
+    --hover: #ffffff0d;
+    --quiet: #ffffff17;
+    --quiet-hover: #ffffff29;
+    --on: #f2f2f2;
+    --thumb: #1c1c1e;
+    --focus: #8ab4f8;
+    --error: #f2b8b5;
   }
 }
 
-body {
+* {
   box-sizing: border-box;
-  width: 304px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  width: 320px;
   margin: 0;
-  padding: 18px;
+  padding: 0 12px 12px;
+  background: var(--page);
+  color: var(--text);
 }
 
 h1,
-h2 {
-  margin: 0 0 7px;
-  font-size: 17px;
-  line-height: 22px;
+h2,
+p {
+  margin: 0;
 }
 
-.heading {
+header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  margin: 0 0 7px;
+  height: 46px;
+  padding: 0 12px;
 }
 
-.heading h1 {
-  margin: 0;
-  white-space: nowrap;
+header img {
+  width: 20px;
+  height: 20px;
+}
+
+h1 {
+  flex: 1;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+h2 {
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+section {
+  padding: 10px 12px 6px;
+  border-radius: 10px;
+  background: var(--group);
 }
 
 section + section {
-  margin-top: 15px;
+  margin-top: 8px;
 }
 
-label {
+.note {
+  margin: -2px 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 34px;
+  min-height: 30px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+label.row {
   cursor: pointer;
 }
 
-label[hidden] {
-  display: none;
+label.row:hover {
+  background: var(--hover);
 }
 
-input[type="checkbox"] {
+#timer {
+  min-height: 34px;
+}
+
+[role="switch"] {
   appearance: none;
-  flex: 0 0 34px;
+  flex: none;
+  width: 34px;
   height: 20px;
   margin: 0;
-  border: 1px solid GrayText;
-  border-radius: 20px;
-  background: Canvas;
-  color: GrayText;
-  cursor: pointer;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--group);
+  color: var(--edge);
+  cursor: inherit;
 }
 
-input[type="checkbox"]::before {
+[role="switch"]::before {
   content: "";
   display: block;
   width: 12px;
@@ -78,64 +144,168 @@ input[type="checkbox"]::before {
   background: currentColor;
 }
 
-input[type="checkbox"]:checked {
-  border-color: var(--switch-on);
-  background: var(--switch-on);
-  color: var(--switch-thumb);
+[role="switch"]:checked {
+  border-color: var(--on);
+  background: var(--on);
+  color: var(--thumb);
 }
 
-input[type="checkbox"]:checked::before {
+[role="switch"]:checked::before {
   transform: translateX(14px);
 }
 
-select,
-input[type="number"],
-button {
-  box-sizing: border-box;
-  border: 1px solid GrayText;
-  border-radius: 6px;
-  padding: 4px 6px;
-  background: Canvas;
-  color: CanvasText;
-  font: inherit;
+#timerMode {
+  display: flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--quiet);
 }
 
-select {
-  width: 104px;
-}
-
-input[type="number"] {
-  width: 55px;
-}
-
-button {
-  /* A fixed width lets "Reset" and "Done" swap without shifting the heading. */
-  width: 52px;
-  /* Negative block margins keep the heading row at its 22px line height. */
-  margin: -3px 0;
-  white-space: nowrap;
+#timerMode label {
+  position: relative;
+  padding: 2px 10px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 12px;
   cursor: pointer;
 }
 
-button:enabled:hover {
-  border-color: CanvasText;
+#timerMode label:hover {
+  color: var(--text);
 }
 
-button[data-done] {
-  pointer-events: none;
+#timerMode label:has(:checked) {
+  background: var(--on);
+  color: var(--thumb);
 }
 
-:is(input, select, button):focus-visible {
-  outline: 2px solid Highlight;
-  outline-offset: 3px;
+/* The native radio covers its label, so clicks, arrow keys and focus stay native. */
+#timerMode input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
 }
 
-:is(input, select, button):disabled {
-  opacity: .55;
+.minutes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#countdownMinutes {
+  appearance: textfield;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--group);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+#countdownMinutes::-webkit-inner-spin-button {
+  display: none;
+}
+
+#countdownMinutes[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+#reset {
+  /* A fixed width lets "Reset" and "Done" swap without shifting the header. */
+  width: 52px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--quiet);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#reset:hover {
+  background: var(--quiet-hover);
+}
+
+#reset[aria-disabled="true"] {
+  background: var(--hover);
+  color: var(--muted);
   cursor: default;
 }
 
-[role="status"] {
-  max-width: 244px;
-  margin: 8px 0 0;
+:is(input, button):focus-visible,
+#timerMode label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+#status {
+  color: var(--error);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+#status:not(:empty) {
+  margin: 6px 0;
+}
+
+/* Read out by screen readers only. */
+#announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Switches move only after the saved choices are on screen, so nothing animates while the popup opens. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-ready] [role="switch"],
+  [data-ready] [role="switch"]::before {
+    transition: 120ms ease-out;
+    transition-property: background-color, border-color, color, transform;
+  }
+}
+
+/* High contrast modes replace the colors above, which would leave on and off looking the same. */
+@media (forced-colors: active) {
+  [role="switch"]::before {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+
+  [role="switch"]:checked,
+  #timerMode label:has(:checked) {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  [role="switch"]:checked::before {
+    background: HighlightText;
+  }
+
+  #reset {
+    border: 1px solid ButtonText;
+  }
+
+  #timerMode {
+    outline: 1px solid ButtonText;
+  }
+
+  #reset[aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  :is(input, button):focus-visible,
+  #timerMode label:has(:focus-visible) {
+    outline-color: CanvasText;
+  }
 }

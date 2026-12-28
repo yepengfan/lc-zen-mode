@@ -8,37 +8,42 @@
   <script src="popup.js" defer></script>
 </head>
 <body>
-  <section>
-    <div class="heading">
-      <h1>Problem statement</h1>
-      <button type="button" id="reset" disabled>Reset</button>
+  <header>
+    <img src="icons/icon-32.png" alt="">
+    <h1>LC Zen Mode</h1>
+    <button type="button" id="reset" aria-disabled="true">Reset</button>
+  </header>
+  <section aria-labelledby="pageHeading">
+    <h2 id="pageHeading">Show on the page</h2>
+    <label class="row">Difficulty and tags <input type="checkbox" role="switch" id="showDifficulty" disabled></label>
+    <label class="row">Accepted count <input type="checkbox" role="switch" id="showAcceptedCount" disabled></label>
+    <label class="row">Acceptance rate <input type="checkbox" role="switch" id="showAcceptanceRate" disabled></label>
+    <label class="row">Extras below the problem <input type="checkbox" role="switch" id="showSupplement" disabled></label>
+    <label class="row">Submissions <input type="checkbox" role="switch" id="showSubmissions" disabled></label>
+  </section>
+  <section aria-labelledby="solvedHeading">
+    <h2 id="solvedHeading">Show before you solve it</h2>
+    <p class="note" id="solvedNote">If off, these appear once you solve it or time is up.</p>
+    <label class="row">Solutions <input type="checkbox" role="switch" id="showSolutions" aria-describedby="solvedNote" disabled></label>
+    <label class="row">Navigation and AI <input type="checkbox" role="switch" id="showNavigation" aria-describedby="solvedNote" disabled></label>
+  </section>
+  <section aria-labelledby="openHeading">
+    <h2 id="openHeading">When you open a problem</h2>
+    <p class="note" id="openNote">Changes apply to the next problem you open.</p>
+    <label class="row">Start with starter code <input type="checkbox" role="switch" id="startWithStarterCode" aria-describedby="openNote" checked disabled></label>
+    <label class="row">Auto-start timer <input type="checkbox" role="switch" id="autoStartTimer" aria-describedby="openNote" checked disabled></label>
+    <div class="row" id="timer">
+      <div id="timerMode" role="radiogroup" aria-label="Timer mode" aria-describedby="openNote">
+        <label><input type="radio" name="timerMode" value="stopwatch" checked disabled>Stopwatch</label>
+        <label><input type="radio" name="timerMode" value="countdown" disabled>Countdown</label>
+      </div>
+      <span class="minutes" hidden>
+        <input type="number" id="countdownMinutes" aria-label="Countdown minutes" aria-describedby="status" min="1" max="600" value="25" required disabled>
+        <span aria-hidden="true">min</span>
+      </span>
     </div>
-    <label>Show difficulty <input type="checkbox" role="switch" id="showDifficulty" disabled></label>
-    <label>Show accepted count <input type="checkbox" role="switch" id="showAcceptedCount" disabled></label>
-    <label>Show acceptance rate <input type="checkbox" role="switch" id="showAcceptanceRate" disabled></label>
-    <label>Show supplemental section <input type="checkbox" role="switch" id="showSupplement" disabled></label>
+    <p id="status" role="status"></p>
   </section>
-  <section>
-    <h2>Tabs and top bar</h2>
-    <label>Show Solutions <input type="checkbox" role="switch" id="showSolutions" disabled></label>
-    <label>Show Submissions <input type="checkbox" role="switch" id="showSubmissions" disabled></label>
-    <label>Show navigation and AI <input type="checkbox" role="switch" id="showNavigation" disabled></label>
-  </section>
-  <section>
-    <h2>Code editor</h2>
-    <label>Start with starter code <input type="checkbox" role="switch" id="startWithStarterCode" checked disabled></label>
-  </section>
-  <section>
-    <h2>Timer</h2>
-    <label>Auto-start timer <input type="checkbox" role="switch" id="autoStartTimer" checked disabled></label>
-    <label>Start each visit with
-      <select id="timerMode" disabled>
-        <option value="stopwatch">Stopwatch</option>
-        <option value="countdown">Countdown</option>
-      </select>
-    </label>
-    <label hidden>Countdown minutes <input type="number" id="countdownMinutes" min="1" max="600" value="25" required disabled></label>
-  </section>
-  <p role="status" hidden></p>
+  <p id="announcement" role="status"></p>
 </body>
 </html>

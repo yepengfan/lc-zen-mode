@@ -271,7 +271,7 @@ async function runHost(browser, host, popupUrl) {
       const page = await open("switch");
       await started(page, "switch");
       await popup.reload();
-      const navigation = popup.getByRole("switch", { name: "Show navigation and AI" });
+      const navigation = popup.getByRole("switch", { name: "Navigation and AI" });
       await popup.waitForFunction(() => !document.querySelector("#showNavigation").disabled);
       assert.equal(await navigation.isChecked(), false);
       await watchFades(page);
@@ -280,7 +280,7 @@ async function runHost(browser, host, popupUrl) {
       for (const selector of solutionTabs) await visible(page, selector, false, "with only navigation on");
       await page.waitForTimeout(300);
       assert.deepEqual(await fades(page), [], "a switch must not fade");
-      await popup.getByRole("switch", { name: "Show Solutions" }).check();
+      await popup.getByRole("switch", { name: "Solutions" }).check();
       for (const selector of solutionTabs) await visible(page, selector, true, "with Show Solutions on");
       await navigation.uncheck();
       for (const selector of topBar) await visible(page, selector, false, "with the switch off");
