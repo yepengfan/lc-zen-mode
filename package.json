@@ -1,6 +1,6 @@
 {
   "name": "lc-zen-mode",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "check": "node --check ai-panel.js && node --check practice.js && node --check popup.js && node --check test/harness.cjs && node --check test/attempt-page.cjs && node --check test/attempt.cjs && node --check test/browser.cjs && node --check test/popup.cjs && node test/manifest.cjs",
