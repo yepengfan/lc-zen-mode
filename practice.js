@@ -23,20 +23,37 @@
   const stopwatchMore = "button:is([aria-label='More actions'], [aria-label='更多操作']):has(.fa-ellipsis-vertical)";
   const stopwatchToggle = "[role='button']:is([aria-label='Stopwatch'], [aria-label='Timer'], [aria-label='计时'], [aria-label='倒计时']):has(.fa-stopwatch, .fa-timer)";
   const stopwatchReadout = "[role='button']:is([aria-label='Start'], [aria-label='Pause'], [aria-label='Resume'], [aria-label='开始'], [aria-label='暂停'], [aria-label='继续'])";
+  // A clock paused in its first second also reads zero, so only the label tells whether it was used.
+  const unusedLabel = /^(?:Start|开始)$/;
   const stopwatchMode = { icon: "stopwatch", label: /^(?:Stopwatch|计时)$/, start: /^(?:Start Stopwatch|开始计时)$/i };
   const countdownMode = { icon: "timer", label: /^(?:Timer|倒计时)(?:\s|$)/, start: /^(?:Start Timer|开始倒计时)$/i };
+  const finishedReadout = "[role='button']:is([aria-label='Reset'], [aria-label='重置'])";
+  const zeroClock = /^0+:00:00$/;
+  const acceptedResult = "[data-e2e-locator='submission-result']";
+  const selectedSubmission = ".flexlayout__tab_button--selected #submission-detail_tab";
+  // Everything solving brings back: problem navigation, the AI button and panel, and solution tabs.
+  const returningItems = [
+    "nav div:has(> [data-e2e-locator='nav-next'])", ".ai-agent-guide", "[data-lc-zen-ai]",
+    ".flexlayout__tab_button:has(#editorial_tab, #solutions_tab, #ai-agent_tab)",
+  ].join();
+  const attemptKey = "lc-zen-attempt";
+  const aiPanel = globalThis.lcZenAiPanel;
   const settleMs = 300;
   const confirmationMs = 2000;
   const timerSetupMs = 5000;
+  const noticeCloseMs = 600;
   const initialSlug = route(location.pathname);
   const defaults = {
     showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false,
-    showSolutions: false, showSubmissions: false, startWithStarterCode: true,
+    showSolutions: false, showSubmissions: false, showNavigation: false, startWithStarterCode: true,
     autoStartTimer: true, timerMode: "stopwatch", countdownMinutes: 25,
   };
   const preferences = { ...defaults };
   const preferenceKeys = Object.keys(preferences);
   const changedPreferences = new Set();
+
+  // LeetCode reports a refresh, and a tab Chrome unloaded to save memory, as a reload.
+  const reloaded = document.wasDiscarded || performance.getEntriesByType("navigation")[0]?.type === "reload";
 
   let visit;
   let previouslyVisited = false;
@@ -229,9 +246,135 @@
     }
   }
 
+  // The attempt lives in this tab's session storage so that a refresh continues it.
+  function newAttempt(slug) {
+    return { slug, starterCode: false, timer: false, counting: false, solved: false, submitted: false, submissions: [] };
+  }
+
+  function storedAttempt(slug) {
+    try {
+      const attempt = JSON.parse(sessionStorage.getItem(attemptKey));
+      if (attempt?.slug === slug && Array.isArray(attempt.submissions)) return { ...newAttempt(slug), ...attempt };
+    } catch {
+      // Without a readable note the attempt starts over.
+    }
+  }
+
+  function updateAttempt(visit, changes) {
+    Object.assign(visit.attempt, changes);
+    try {
+      sessionStorage.setItem(attemptKey, JSON.stringify(visit.attempt));
+    } catch {
+      // The page still works when storage is unavailable or full. A refresh then starts over.
+    }
+  }
+
+  function forgetAttempt() {
+    try {
+      sessionStorage.removeItem(attemptKey);
+    } catch {
+      // Nothing was stored.
+    }
+  }
+
+  function solve(visit) {
+    const returning = Array.from(document.querySelectorAll(returningItems)).filter(element => !visible(element));
+    updateAttempt(visit, { solved: true });
+    refreshVisibility();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const element of returning) {
+      if (visible(element)) element.animate({ opacity: [0, 1] }, { duration: 180, easing: "ease-out" });
+    }
+  }
+
   function finishReset(visit) {
     visit.reset = "finished";
     clearTimeout(visit.retry);
+    if (!visit.attempt.starterCode) updateAttempt(visit, { starterCode: true });
+  }
+
+  function finishTimer(visit) {
+    visit.stopwatchFinished = true;
+    clearTimeout(visit.stopwatchRetry);
+    if (!visit.attempt.timer) updateAttempt(visit, { timer: true });
+  }
+
+  function countdownFinished(root) {
+    const readout = root.querySelector(finishedReadout);
+    return Boolean(readout) && zeroClock.test(text(readout));
+  }
+
+  // LeetCode's own notice at zero stays open across problems without blocking anything.
+  function finishedNotice() {
+    const root = findStopwatch();
+    if (!root || stopwatchMenu || !countdownFinished(root)) return;
+    const dialog = document.getElementById(root.getAttribute("aria-controls"));
+    if (visible(dialog)) return dialog;
+  }
+
+  function dialogOpen() {
+    const notice = finishedNotice();
+    return Array.from(document.querySelectorAll(dialogSelector)).some(dialog => dialog !== notice && visible(dialog));
+  }
+
+  // LeetCode shares one clock between problems, so a countdown from an earlier one can still run or
+  // read zero here. Only a clock this attempt has seen unused and then in use can finish it.
+  function updateCountdown(visit) {
+    if (visit.attempt.solved) return;
+    const root = visit.stopwatchRoot?.isConnected ? visit.stopwatchRoot : findStopwatch();
+    if (!root) return;
+    // Until then, the setup uses this to notice a clock that has just mounted.
+    if (visit.stopwatchFinished) visit.stopwatchRoot = root;
+    if (countdownFinished(root)) {
+      if (visit.attempt.counting) solve(visit);
+      return;
+    }
+    if (visit.attempt.counting) return;
+    const readout = root.querySelector(stopwatchReadout);
+    if (!readout) return;
+    if (unusedLabel.test(readout.getAttribute("aria-label"))) visit.clockUnused = true;
+    else if (visit.clockUnused && visit.attempt.timer) updateAttempt(visit, { counting: true });
+  }
+
+  // Submit posts to the problem and then polls the new submission's id. Run does neither.
+  function trackSubmission(url) {
+    if (!visit || url.origin !== location.origin) return;
+    if (/^\/problems\/([^/]+)\/submit\/?$/.exec(url.pathname)?.[1] === visit.slug) {
+      updateAttempt(visit, { submitted: true });
+      return;
+    }
+    const id = visit.attempt.submitted && /^\/submissions\/detail\/(\d+)\/(?:v2\/)?check\/?$/.exec(url.pathname)?.[1];
+    if (!id) return;
+    updateAttempt(visit, { submitted: false, submissions: [...new Set([...visit.attempt.submissions, id])] });
+    schedule();
+  }
+
+  // An older Accepted submission opens the same result pane, so its id must belong to this attempt.
+  function updateAccepted(visit) {
+    if (visit.attempt.solved || !visit.attempt.submissions.length && !visit.attempt.submitted) return;
+    const id = /^\/problems\/[^/]+\/submissions\/(\d+)\/?$/.exec(location.pathname)?.[1];
+    const results = id ? Array.from(document.querySelectorAll(acceptedResult)).filter(visible) : [];
+    // Seeing this submission without a result first proves that a later one is its own.
+    if (id && !results.length) visit.judging = id;
+    if (!visit.attempt.submissions.includes(id)) return;
+    // The URL names only one submission, so two open result panes cannot be told apart.
+    if (results.length !== 1 || !acceptedLabel.test(text(results[0]))
+        || document.querySelectorAll(selectedSubmission).length > 1) {
+      visit.accepted = undefined;
+      return;
+    }
+    if (visit.judging === id) {
+      solve(visit);
+      return;
+    }
+    const now = performance.now();
+    if (visit.accepted?.id !== id || visit.accepted.result !== results[0]) {
+      // The previous submission can stay on screen for a moment after the URL changes.
+      visit.accepted = { id, result: results[0], at: now + settleMs };
+      setTimeout(schedule, settleMs + 1);
+    } else if (now >= visit.accepted.at) {
+      solve(visit);
+    }
   }
 
   function clickInAutomaticOverlay(dialog, button) {
@@ -285,7 +428,7 @@
       visit.retry = setTimeout(schedule, visit.readyAt - now + 1);
       return;
     }
-    if (Array.from(document.querySelectorAll(dialogSelector)).some(visible) || resetConfirmation()) {
+    if (dialogOpen() || resetConfirmation()) {
       finishReset(visit);
       return;
     }
@@ -353,9 +496,18 @@
     }
     if (!usable(start)) return;
     visit.stopwatchRoot = stopwatchMenu.root;
-    visit.stopwatchFinished = true;
+    finishTimer(visit);
     finishStopwatchMenu();
     clickInAutomaticOverlay(dialog, start);
+  }
+
+  function settleStopwatch(visit, delay) {
+    visit.stopwatchReady = false;
+    clearTimeout(visit.stopwatchRetry);
+    visit.stopwatchRetry = setTimeout(() => {
+      visit.stopwatchReady = true;
+      schedule();
+    }, delay);
   }
 
   function updateStopwatch(visit) {
@@ -366,22 +518,24 @@
     if (!root) return;
     if (visit.stopwatchRoot !== root) {
       visit.stopwatchRoot = root;
-      visit.stopwatchReady = false;
-      clearTimeout(visit.stopwatchRetry);
-      visit.stopwatchRetry = setTimeout(() => {
-        visit.stopwatchReady = true;
-        schedule();
-      }, settleMs);
+      settleStopwatch(visit, settleMs);
       return;
     }
     if (!visit.stopwatchReady) return;
 
-    if (Array.from(document.querySelectorAll(dialogSelector)).some(visible)) return;
-    const readout = root.querySelector(stopwatchReadout);
+    if (dialogOpen()) return;
+    const readout = root.querySelector(stopwatchReadout) ?? root.querySelector(finishedReadout);
     const reset = root.querySelector(stopwatchReset);
     if (!visit.stopwatchReset && usable(readout) && usable(reset)
-        && (!/^0+:00:00$/.test(text(readout)) || /^(?:Pause|暂停)$/.test(readout.getAttribute("aria-label")))) {
+        && (!zeroClock.test(text(readout)) || !unusedLabel.test(readout.getAttribute("aria-label")))) {
       visit.stopwatchReset = true;
+      const notice = finishedNotice();
+      if (notice) {
+        // This also closes the notice, which LeetCode would show again if its menu opened right away.
+        clickInAutomaticOverlay(notice, reset);
+        settleStopwatch(visit, noticeCloseMs);
+        return;
+      }
       reset.click();
       schedule();
       return;
@@ -392,7 +546,7 @@
     const id = trigger.closest("[aria-haspopup='dialog'][aria-controls]")?.getAttribute("aria-controls");
     if (!id) return;
     const timeout = setTimeout(() => {
-      visit.stopwatchFinished = true;
+      finishTimer(visit);
       finishStopwatchMenu();
       schedule();
     }, timerSetupMs);
@@ -416,18 +570,27 @@
   function syncRoute() {
     const slug = route(location.pathname);
     document.documentElement?.toggleAttribute("data-lc-zen-problem", Boolean(slug));
-    if (slug === visit?.slug) return;
+    if (slug === visit?.slug) {
+      if (!slug) forgetAttempt();
+      return;
+    }
     const retained = slug && descriptionRoute() && visit?.hidden;
     leave(retained);
-    if (!slug) return;
+    if (!slug) {
+      forgetAttempt();
+      refreshVisibility();
+      return;
+    }
     // A document first opened on a listing can retain its DOM during SPA entry.
     const needsTitle = previouslyVisited || slug !== initialSlug;
-    visit = {
-      slug, needsTitle, hidden: retained || new Map(),
-      reset: preferencesLoaded ? initialResetState() : "loading",
-      timer: timerPreferences,
-    };
+    const continued = !previouslyVisited && reloaded ? storedAttempt(slug) : undefined;
+    visit = { slug, needsTitle, hidden: retained || new Map(), reset: "loading", attempt: continued ?? newAttempt(slug) };
+    updateAttempt(visit, {});
+    if (visit.attempt.starterCode) finishReset(visit);
+    if (visit.attempt.timer) finishTimer(visit);
+    if (preferencesLoaded) startSetup(visit);
     previouslyVisited = true;
+    refreshVisibility();
     observer.observe(document, {
       subtree: true,
       childList: true,
@@ -449,6 +612,8 @@
       if (dialog) advanceStopwatchMenu(dialog);
       else updateReset(visit);
       updateStopwatch(visit);
+      updateCountdown(visit);
+      updateAccepted(visit);
     });
   }
 
@@ -462,6 +627,15 @@
   const observer = new MutationObserver(records => {
     // A frame callback can run after the native overlay has already painted.
     advanceAutomaticDialogs();
+    if (visit && visit.slug === route(location.pathname)) {
+      updateCountdown(visit);
+      // Unlock in the frame that shows the result, not one later.
+      updateAccepted(visit);
+    }
+    // Pane contents, including every keystroke in the editor, cannot move the panel.
+    if (visit && records.some(({ target }) => target.nodeType === Node.ELEMENT_NODE && !target.closest(".flexlayout__tab"))) {
+      aiPanel.update(!navigationShown());
+    }
     if (visit && records.some(record => visit.statementPane?.contains(record.target)
       || Array.from(record.addedNodes).some(node => node.nodeType === Node.ELEMENT_NODE
         && (node.matches(statementSelector) || node.querySelector(statementSelector))))) {
@@ -476,10 +650,17 @@
     if (visit) finishReset(visit);
   }
 
+  function navigationShown() {
+    return preferences.showNavigation || visit?.attempt.solved === true;
+  }
+
   function refreshVisibility() {
-    document.documentElement?.toggleAttribute("data-lc-zen-show-solutions", preferences.showSolutions === true);
+    document.documentElement?.toggleAttribute("data-lc-zen-show-solutions",
+      preferences.showSolutions || visit?.attempt.solved === true);
+    document.documentElement?.toggleAttribute("data-lc-zen-show-navigation", navigationShown());
     document.documentElement?.toggleAttribute("data-lc-zen-show-submissions", preferences.showSubmissions === true);
-    if (visit && visit.slug === route(location.pathname)) hideStatementMetadata(visit);
+    aiPanel.update(Boolean(visit) && !navigationShown());
+    if (visit && document.body && visit.slug === route(location.pathname)) hideStatementMetadata(visit);
   }
 
   function refreshTimerPreferences() {
@@ -489,13 +670,9 @@
       mode: timerMode === "countdown" ? countdownMode : stopwatchMode,
       minutes: Number.isInteger(countdownMinutes) && countdownMinutes >= 1 && countdownMinutes <= 600 ? countdownMinutes : 25,
     };
-    if (visit && !visit.timer) {
-      visit.timer = timerPreferences;
-      schedule();
-    } else if (visit && !autoStartTimer) {
-      // Cancel pending automation without touching the native clock. Re-enabling applies on the next visit.
-      visit.stopwatchFinished = true;
-      clearTimeout(visit.stopwatchRetry);
+    if (visit?.timer && !autoStartTimer) {
+      // Cancel pending automation without touching the native clock. Re-enabling applies to the next attempt.
+      finishTimer(visit);
       finishStopwatchMenu();
     }
   }
@@ -504,16 +681,23 @@
     preferences[key] = typeof value === typeof defaults[key] ? value : defaults[key];
   }
 
-  function initialResetState() {
-    return preferences.startWithStarterCode ? "waiting" : "finished";
+  // Settings that are off when an attempt starts leave nothing to set up, now or after a refresh.
+  function startSetup(visit) {
+    visit.timer = timerPreferences;
+    if (!visit.timer.autoStart) finishTimer(visit);
+    // Input can finish the reset while storage is loading. Preserve that decision.
+    if (visit.reset === "loading") {
+      if (preferences.startWithStarterCode) visit.reset = "waiting";
+      else finishReset(visit);
+    }
+    schedule();
   }
 
   function finishLoadingPreferences() {
     preferencesLoaded = true;
-    // Input can finish the reset while storage is loading. Preserve that decision.
-    if (visit?.reset === "loading") visit.reset = initialResetState();
-    refreshVisibility();
     refreshTimerPreferences();
+    if (visit) startSetup(visit);
+    refreshVisibility();
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -544,7 +728,7 @@
     if (!root?.contains(event.target) && !nativeStopwatchDialog()?.contains(event.target)) return;
     const id = root?.getAttribute("aria-controls");
     if (id) document.getElementById(id)?.removeAttribute(automaticOverlay);
-    visit.stopwatchFinished = true;
+    finishTimer(visit);
     finishStopwatchMenu();
     schedule();
   }, true);
@@ -553,6 +737,9 @@
     refreshVisibility();
     schedule();
   });
+  new PerformanceObserver(list => {
+    for (const { name } of list.getEntries()) trackSubmission(new URL(name, location.href));
+  }).observe({ type: "resource", buffered: true });
   addEventListener("pagehide", () => leave());
   addEventListener("pageshow", syncRoute);
   syncRoute();

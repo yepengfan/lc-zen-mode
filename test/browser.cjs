@@ -1,11 +1,5 @@
 const assert = require("node:assert/strict");
-const { mkdtemp, rm } = require("node:fs/promises");
-const { tmpdir } = require("node:os");
-const { join, resolve } = require("node:path");
-const { chromium } = require("playwright");
-
-const extension = resolve(process.env.LC_ZEN_EXTENSION_DIR ?? resolve(__dirname, ".."));
-const manifest = require(resolve(extension, "manifest.json"));
+const { withExtension } = require("./harness.cjs");
 
 function fixture(chinese) {
   const labels = chinese ? {
@@ -333,22 +327,8 @@ async function timerAtLeast(page, seconds) {
   }, seconds, { timeout: 6000 });
 }
 
-async function popupURL(browser) {
-  const page = await browser.newPage();
-  try {
-    await page.goto("chrome://extensions/");
-    const item = page.locator("extensions-item").filter({ hasText: manifest.name });
-    await item.waitFor();
-    const id = await item.getAttribute("id");
-    assert.match(id, /^[a-p]{32}$/);
-    return `chrome-extension://${id}/${manifest.action.default_popup}`;
-  } finally {
-    await page.close();
-  }
-}
-
 async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
-  const labels = ["Show difficulty", "Show accepted count", "Show acceptance rate", "Show supplemental section"];
+  const labels = ["Difficulty and tags", "Accepted count", "Acceptance rate", "Extras below the problem"];
   const parts = ["#difficulty", "#accepted", "#rate", "#topics"];
   const chips = ["topics", "companies", "hint", ...(chinese ? ["translation"] : [])];
   const popup = await browser.newPage();
@@ -366,7 +346,7 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
     if (!showHeader) await assertHeaderCollapsed(page);
   };
   try {
-    assert.equal(await popup.getByRole("switch").count(), 8);
+    assert.equal(await popup.getByRole("switch").count(), 9);
     for (const [index, label] of labels.entries()) {
       assert.equal(await item(label).isChecked(), false);
       await item(label).focus();
@@ -386,8 +366,8 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
     await item(labels[0]).uncheck();
     await assertParts([2, 3]);
     await item(labels[0]).check();
-    const solutions = item("Show Solutions");
-    const submissions = item("Show Submissions");
+    const solutions = item("Solutions");
+    const submissions = item("Submissions");
     const assertTabs = async (showSolutions, showSubmissions) => {
       if (!chinese) await assertVisible(page, "#editorial-tab", showSolutions);
       await assertVisible(page, "#solutions-tab", showSolutions);
@@ -461,19 +441,20 @@ async function checkVisibilityPopup(browser, popupUrl, page, problem, chinese) {
 async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
   const popup = await browser.newPage();
   const autoStart = popup.getByRole("switch", { name: "Auto-start timer" });
-  const mode = popup.getByLabel("Start each visit with");
+  const mode = name => popup.getByRole("radio", { name });
+  const savedMode = () => popup.locator("#timerMode input:checked").inputValue();
   const minutes = popup.getByLabel("Countdown minutes");
   const readout = page.locator("#native-readout");
   const waitForPreference = async (key, value) => popup.waitForFunction(async ({ key, value }) =>
     (await chrome.storage.local.get(key))[key] === value, { key, value });
   try {
     await popup.goto(popupUrl);
-    await popup.locator("#timerMode:enabled").waitFor();
+    await popup.locator("#autoStartTimer:enabled").waitFor();
     assert.equal(await autoStart.isChecked(), true);
     assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get("autoStartTimer")), {});
-    assert.equal(await mode.inputValue(), "stopwatch");
+    assert.equal(await savedMode(), "stopwatch");
     assert.equal(await minutes.isVisible(), false);
-    await mode.selectOption("countdown");
+    await mode("Countdown").check();
     await minutes.waitFor();
     assert.equal(await minutes.inputValue(), "25");
     await minutes.fill("75");
@@ -481,9 +462,9 @@ async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
     await waitForPreference("countdownMinutes", 75);
 
     await popup.reload();
-    await popup.locator("#timerMode:enabled").waitFor();
+    await popup.locator("#autoStartTimer:enabled").waitFor();
     assert.equal(await autoStart.isChecked(), true);
-    assert.equal(await mode.inputValue(), "countdown");
+    assert.equal(await savedMode(), "countdown");
     assert.equal(await minutes.inputValue(), "75");
 
     await page.goto(origin + problem("countdown"));
@@ -501,8 +482,8 @@ async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
     await minutes.fill("6");
     await waitForPreference("countdownMinutes", 6);
     await popup.reload();
-    await popup.locator("#timerMode:enabled").waitFor();
-    assert.equal(await mode.inputValue(), "countdown");
+    await popup.locator("#autoStartTimer:enabled").waitFor();
+    assert.equal(await savedMode(), "countdown");
     assert.equal(await minutes.inputValue(), "6");
 
     await page.evaluate(() => {
@@ -520,7 +501,7 @@ async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
       ["reset", "next-countdown"], ["open", "next-countdown"], ["countdown", "next-countdown", [0, 6]],
     ]);
     await page.waitForFunction(() => /^00:05:5[6-9]$/.test(document.querySelector("#native-readout")?.textContent));
-    await mode.selectOption("stopwatch");
+    await mode("Stopwatch").check();
     await waitForPreference("timerMode", "stopwatch");
     await page.waitForFunction(() => /^00:05:5[0-8]$/.test(document.querySelector("#native-readout")?.textContent));
     assert.deepEqual((await page.evaluate(() => window.stopwatchEvents)).at(-1), ["countdown", "next-countdown", [0, 6]]);
@@ -546,12 +527,18 @@ async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
     await readout.click();
     const manualElapsed = await readout.textContent();
 
-    await mode.selectOption("countdown");
+    // The mode is out of the way while the timer is started by hand.
+    assert.equal(await popup.locator("#timer").isVisible(), false);
+    await autoStart.check();
+    await mode("Countdown").check();
+    await autoStart.uncheck();
     await waitForPreference("timerMode", "countdown");
+    await waitForPreference("autoStartTimer", false);
     await popup.reload();
-    await popup.locator("#timerMode:enabled").waitFor();
+    await popup.locator("#autoStartTimer:enabled").waitFor();
     assert.equal(await autoStart.isChecked(), false);
-    assert.equal(await mode.inputValue(), "countdown");
+    assert.equal(await popup.locator("#timer").isVisible(), false);
+    assert.equal(await savedMode(), "countdown");
     assert.equal(await minutes.inputValue(), "6");
 
     await page.evaluate(path => window.enter(path, { mountDelay: 500 }), problem("off-countdown"));
@@ -568,7 +555,13 @@ async function checkCountdownPopup(browser, popupUrl, page, origin, problem) {
     await page.waitForTimeout(500);
     assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), manualEvents);
     assert.equal(await readout.textContent(), manualElapsed);
+    // A refresh continues the attempt that began with auto-start off. The next visit uses the new setting.
     await page.reload();
+    await page.locator("#stopwatch-toggle").waitFor();
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), []);
+    await page.goto("about:blank");
+    await page.goto(origin + problem("off-countdown"));
     await page.waitForFunction(() => window.stopwatchEvents.length === 2);
     assert.deepEqual(await page.evaluate(() => window.stopwatchEvents), [
       ["open", "off-countdown"], ["countdown", "off-countdown", [0, 6]],
@@ -641,7 +634,8 @@ async function checkStarterCodePopup(browser, popupUrl, page, origin, problem) {
     await timerAtLeast(page, 1);
     assert.equal(await code.inputValue(), "saved draft");
     assert.deepEqual(await page.evaluate(() => window.opens), []);
-    await page.reload();
+    await page.goto("about:blank");
+    await page.goto(origin + problem("draft"));
     await timerAtLeast(page, 1);
     assert.equal(await code.inputValue(), "saved draft");
     assert.deepEqual(await page.evaluate(() => window.opens), []);
@@ -667,7 +661,8 @@ async function checkResetPopup(browser, popupUrl, page, origin, problem) {
   const popup = await browser.newPage();
   const reset = popup.locator("#reset");
   const item = name => popup.getByRole("switch", { name });
-  const mode = popup.getByLabel("Start each visit with");
+  const mode = name => popup.getByRole("radio", { name });
+  const savedMode = () => popup.locator("#timerMode input:checked").inputValue();
   const minutes = popup.getByLabel("Countdown minutes");
   const storage = () => popup.evaluate(() => chrome.storage.local.get());
   const waitForStorage = expected => popup.waitForFunction(async expected =>
@@ -678,11 +673,11 @@ async function checkResetPopup(browser, popupUrl, page, origin, problem) {
   };
   const assertResetDisabled = async disabled => {
     assert.equal(await reset.textContent(), "Reset");
-    assert.equal(await reset.isDisabled(), disabled);
+    assert.equal(await reset.getAttribute("aria-disabled"), String(disabled));
     assert.equal(await reset.getAttribute("title"),
-      disabled ? "All toggles are at their defaults" : "Reset all toggles to their defaults");
+      disabled ? "All switches are at their defaults" : "Restore every switch. Timer mode and minutes stay.");
   };
-  const changed = ["Show difficulty", "Show supplemental section", "Show Solutions", "Show Submissions"];
+  const changed = ["Difficulty and tags", "Extras below the problem", "Solutions", "Submissions"];
   const defaultOn = ["Start with starter code", "Auto-start timer"];
   const assertDefaults = async () => {
     assert.equal(await popup.getByRole("switch", { checked: true }).count(), 2);
@@ -699,11 +694,11 @@ async function checkResetPopup(browser, popupUrl, page, origin, problem) {
     await assertDefaults();
     await assertResetDisabled(true);
 
-    await mode.selectOption("countdown");
+    await mode("Countdown").check();
     await minutes.fill("7");
-    await item("Show difficulty").check();
+    await item("Difficulty and tags").check();
     await assertResetDisabled(false);
-    await item("Show difficulty").uncheck();
+    await item("Difficulty and tags").uncheck();
     await assertResetDisabled(true);
 
     for (const name of changed) await item(name).check();
@@ -723,7 +718,7 @@ async function checkResetPopup(browser, popupUrl, page, origin, problem) {
     assert.equal(await reset.textContent(), "Done");
     assert.equal(await reset.isEnabled(), true);
     await assertDefaults();
-    assert.equal(await mode.inputValue(), "countdown");
+    assert.equal(await savedMode(), "countdown");
     assert.equal(await minutes.inputValue(), "7");
     // Reset removes the toggle keys and leaves the timer mode and duration alone.
     await waitForStorage({ timerMode: "countdown", countdownMinutes: 7 });
@@ -744,9 +739,9 @@ async function checkResetPopup(browser, popupUrl, page, origin, problem) {
     await openPopup();
     await assertDefaults();
     await assertResetDisabled(true);
-    assert.equal(await mode.inputValue(), "countdown");
+    assert.equal(await savedMode(), "countdown");
     assert.equal(await minutes.inputValue(), "7");
-    await item("Show Solutions").check();
+    await item("Solutions").check();
     await assertResetDisabled(false);
     await assertVisible(page, "#solutions-tab", true);
     await reset.focus();
@@ -754,7 +749,7 @@ async function checkResetPopup(browser, popupUrl, page, origin, problem) {
     assert.equal(await reset.textContent(), "Done");
     await assertVisible(page, "#solutions-tab", false);
     await waitForStorage({ timerMode: "countdown", countdownMinutes: 7 });
-    await popup.waitForFunction(() => document.querySelector("#reset").disabled);
+    await popup.waitForFunction(() => document.querySelector("#reset").getAttribute("aria-disabled") === "true");
     await assertDefaults();
   } finally {
     await popup.evaluate(() => chrome.storage.local.clear());
@@ -887,21 +882,9 @@ async function runHost(browser, host, popupUrl) {
 }
 
 async function main() {
-  const profile = await mkdtemp(join(tmpdir(), "lc-zen-mode-"));
-  let browser;
-  try {
-    browser = await chromium.launchPersistentContext(profile, {
-      channel: "chromium",
-      args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension],
-    });
-    const session = await browser.newCDPSession(browser.pages()[0]);
-    console.log((await session.send("Browser.getVersion")).product);
-    const popupUrl = await popupURL(browser);
+  await withExtension(async (browser, popupUrl) => {
     for (const host of ["leetcode.com", "leetcode.cn"]) await runHost(browser, host, popupUrl);
-  } finally {
-    await browser?.close();
-    await rm(profile, { recursive: true, force: true });
-  }
+  });
 }
 
 main().catch(error => {

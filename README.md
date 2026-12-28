@@ -1,36 +1,41 @@
 # <img src="icons/icon-32.png" width="32" height="32" alt=""> LC Zen Mode
 
-Choose how your editor starts, use an optional auto-start timer, and solve with fewer distractions. LC Zen Mode is a Chrome extension for `leetcode.com` and `leetcode.cn`.
+Solve with fewer distractions, start each problem fresh, and see solutions and navigation once you are done. LC Zen Mode is a Chrome extension for `leetcode.com` and `leetcode.cn`.
 
 [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lc-zen-mode/oeiiofdiljmlngflcnjbddkgimnpenen) · [Install locally](#install-locally)
 
-**Want to keep your drafts?** Turn off **Code editor → Start with starter code** before opening or refreshing a problem.
+**Want to keep your drafts?** Turn off **Start with starter code** before opening a problem. A refresh keeps your code either way.
 
-![LeetCode Two Sum with a running native stopwatch, fresh C++ starter code, and only the Description tab visible in the problem pane](docs/images/focused-problem.png)
+![LeetCode Two Sum with a running native stopwatch, fresh C++ starter code, only the Description tab in the problem pane, and no problem navigation or AI button in the top bar](docs/images/focused-problem.png)
 
-*Two Sum on leetcode.cn with the default settings. The native stopwatch is running and the problem pane shows only the description.*
+*Two Sum on leetcode.cn with the default settings. The native stopwatch is running, the problem pane shows only the description, and the top bar has no problem navigation or AI button.*
 
 ## Choose what you see
 
 <table>
   <tr>
     <td valign="top">
-      <img src="docs/images/popup-controls.png" width="304" alt="LC Zen Mode popup with a Reset button beside the Problem statement heading, Start with starter code, Show Submissions, and Auto-start timer on, and Countdown set to 25 minutes">
-      <p><em>Starter code, submissions, and auto-start are on, with Countdown set to 25 minutes.</em></p>
+      <img src="docs/images/popup-controls.png" width="320" alt="LC Zen Mode popup with a Reset button in the header and three groups: Show on the page with Submissions on, Show before you solve it with both switches off, and When you open a problem with both switches on and Countdown set to 25 minutes">
+      <p><em>Submissions, starter code, and auto-start are on, with Countdown set to 25 minutes.</em></p>
     </td>
     <td valign="top">
-      <p>Click the LC Zen Mode icon in the Chrome toolbar to show or hide accepted count and acceptance rate independently. Show difficulty controls the entire header chip row, including topics, companies, hints, and translation when available.</p>
-      <p><strong>Show supplemental section</strong> restores the content below the statement, including the interview poll, topics, companies, hints, similar problems, discussion, contributors, and the statement footer. The statement, constraints, follow-ups, and fixed action toolbar stay visible.</p>
-      <p>The four statement switches are off by default. <strong>Show Solutions</strong> reveals editorial and community solution tabs where available. <strong>Show Submissions</strong> works independently. Both switches are off by default. Run and Submit remain available. Your choices are saved in Chrome and persist across problems and page refreshes.</p>
-      <p><strong>Reset</strong>, beside the Problem statement heading, turns all eight switches back to their defaults in one click. Open problems update right away, just as when you flip a switch. Reset leaves the timer mode and Countdown minutes as they are, and it is unavailable while every switch is already at its default.</p>
+      <p>Click the LC Zen Mode icon in the Chrome toolbar. The switches are grouped by when they take effect, and your choices are saved in Chrome.</p>
+      <p><strong>Show on the page</strong> changes open problems right away. <strong>Difficulty and tags</strong> covers the whole row under the title, including topics, companies, hints, and translation when available. <strong>Accepted count</strong> and <strong>Acceptance rate</strong> work independently. <strong>Extras below the problem</strong> covers everything after the statement, such as the interview poll, similar problems, discussion, and contributors. <strong>Submissions</strong> shows the Submissions tab. All five are off by default.</p>
+      <p><strong>Show before you solve it</strong> is for the things that tempt you away. <strong>Solutions</strong> covers the editorial and community solution tabs. <strong>Navigation and AI</strong> covers the problem list, previous, next, and random controls and Leet AI, including an AI panel that is already open. Both are off by default, and what they cover appears by itself once you solve the problem or your countdown runs out. Run and Submit are always available.</p>
+      <p><strong>When you open a problem</strong> sets the starter code and timer for the next problem you open.</p>
+      <p><strong>Reset</strong> turns all nine switches back to their defaults in one click. It leaves the timer mode and minutes as they are, and it is unavailable while every switch is already at its default.</p>
     </td>
   </tr>
 </table>
 
-## How problem visits work
+## How attempts work
 
-- **Timer.** **Auto-start timer** is on by default, including after upgrading from earlier versions. The extension starts LeetCode's native stopwatch from zero on each problem visit by default. To use the native countdown, choose **Countdown** and enter 1 to 600 minutes. Turn auto-start off to operate the timer manually. The extension remembers your mode and duration. Changing timer preferences leaves the current clock as it is and opening or refreshing a problem applies the saved settings. Switching tabs within a problem or changing languages leaves the clock as it is.
-- **Starter code.** **Start with starter code** is on by default, including after an upgrade. LC Zen Mode uses LeetCode's reset control to restore the selected language's starter code on each visit. If you interact with the editor before the reset runs, it skips the reset for that visit. Turn the switch off to keep whatever code LeetCode loads, including saved drafts. This setting is saved in Chrome and takes effect when you open or refresh a problem. Current edits and submission history stay as they are.
+Opening a problem starts a new attempt. **Refreshing the page continues it**: your code, the elapsed time, a paused clock, and a solved problem all stay. Going to another problem and back, or closing and reopening the tab, starts a new attempt.
+
+- **Solved.** An attempt is solved when a submission you make in it is accepted, or when a countdown started in it reaches zero. A countdown left running from another problem does not count. Solutions, navigation, and AI then appear without switching tabs. Opening an old accepted submission, running code, or a wrong answer does not count. If LC Zen Mode cannot tell that you solved a problem, those items stay hidden and the switches still show them.
+- **AI panel.** While you solve, an open Leet AI panel is hidden and the other panes use its space. Your saved LeetCode layout and the chat stay as they are, and the panel returns when you solve the problem or turn on **Navigation and AI**.
+- **Timer.** **Auto-start timer** is on by default and starts LeetCode's native stopwatch from zero. To count down instead, choose **Countdown** and enter 1 to 600 minutes. Turn auto-start off to operate the timer yourself. Changing these settings leaves the current clock as it is, and so does switching tabs or languages within a problem.
+- **Starter code.** **Start with starter code** is on by default. A new attempt uses LeetCode's reset control to restore the selected language's starter code. If you interact with the editor before the reset runs, that attempt keeps your code. Turn the switch off to keep whatever code LeetCode loads, including saved drafts. Submission history stays as it is.
 
 ## Install locally
 
@@ -52,9 +57,11 @@ npx playwright install chromium --no-shell
 npm test
 ```
 
-The popup tests run `popup.html` on its own against in-memory storage with a controlled clock. They cover Reset restoring every switch, the 1.5 second Done state, Reset being unavailable at the defaults and available again after a change, write ordering, failure recovery, and matching defaults between the popup and the content script.
+The popup tests run `popup.html` on its own against in-memory storage with a controlled clock. They cover the groups and their notes, the timer controls, invalid minutes, the height limit, keyboard focus, high contrast, Reset and its announcement, write ordering, failure recovery, and matching defaults between the popup and the content script.
 
 The browser tests cover starting the built-in stopwatch and a custom countdown, default and saved auto-start settings, manual timing with auto-start disabled, and preserving the current clock when settings change. They also check that Reset updates open problem pages and keeps the timer mode and duration, and they exercise independent tab visibility with Run and Submit available, native supplemental controls, starter-code defaults and persistence, next-visit behavior, draft preservation, editor input protection, delayed rendering, and browser history navigation.
+
+The attempt tests cover refreshing and new attempts, paused and finished clocks, a refresh before setup completes, accepted, wrong, and old submissions, Run and Submit, a countdown reaching zero, the navigation and AI switch, and hiding an open AI panel in different layouts. The mock pages stand in for a signed-in account, so check accepted submissions and saved drafts on LeetCode itself after LeetCode changes its pages.
 
 </details>
 

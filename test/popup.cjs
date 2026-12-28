@@ -9,7 +9,7 @@ const root = resolve(__dirname, "..");
 const popupUrl = pathToFileURL(resolve(root, "popup.html")).href;
 const toggleIds = [
   "showDifficulty", "showAcceptedCount", "showAcceptanceRate", "showSupplement",
-  "showSolutions", "showSubmissions", "startWithStarterCode", "autoStartTimer",
+  "showSubmissions", "showSolutions", "showNavigation", "startWithStarterCode", "autoStartTimer",
 ];
 
 function practiceDefaults() {
@@ -46,8 +46,8 @@ function fakeStorage(initial) {
   } } };
 }
 
-async function openPopup(browser, initial = {}) {
-  const context = await browser.newContext();
+async function openPopup(browser, initial = {}, options = {}) {
+  const context = await browser.newContext(options);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -63,11 +63,12 @@ async function openPopup(browser, initial = {}) {
 const state = page => page.evaluate(() => {
   const reset = document.querySelector("#reset");
   return {
-    text: reset.textContent, disabled: reset.disabled, title: reset.title,
+    text: reset.textContent, disabled: reset.getAttribute("aria-disabled") === "true", title: reset.title,
     toggles: Object.fromEntries(Array.from(document.querySelectorAll("[role='switch']"), toggle => [toggle.id, toggle.checked])),
-    timerMode: document.querySelector("#timerMode").value,
+    timerMode: document.querySelector("#timerMode input:checked").value,
     countdownMinutes: document.querySelector("#countdownMinutes").value,
-    status: document.querySelector("[role='status']").hidden ? "" : document.querySelector("[role='status']").textContent,
+    status: document.querySelector("#status").textContent,
+    announcement: document.querySelector("#announcement").textContent,
   };
 });
 // The clock is fake, so wait for a message task rather than a timer to let pending writes finish.
@@ -83,24 +84,190 @@ const tests = {
     const { page, close } = await openPopup(browser);
     try {
       const defaults = practiceDefaults();
-      const popup = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll("input, select"),
-        control => [control.id, control.type === "checkbox" ? control.defaultChecked
-          : control.type === "number" ? Number(control.defaultValue) : control.options[0].value])));
+      const popup = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll("input"))
+        .filter(control => control.type !== "radio" || control.defaultChecked)
+        .map(control => control.type === "radio" ? [control.name, control.value]
+          : [control.id, control.type === "checkbox" ? control.defaultChecked : Number(control.defaultValue)])));
       assert.deepEqual(popup, defaults);
-      assert.deepEqual(Object.keys(defaults).filter(key => typeof defaults[key] === "boolean"), toggleIds);
+      assert.deepEqual(Object.keys(defaults).filter(key => typeof defaults[key] === "boolean").sort(), [...toggleIds].sort());
     } finally {
       await close();
     }
   },
 
-  async "Reset is disabled when the popup opens at defaults"(browser) {
+  async "switches are grouped by when they take effect, with the notes read out"(browser) {
+    const { page, close } = await openPopup(browser);
+    try {
+      const groups = await page.locator("section").evaluateAll(sections => sections.map(section => [
+        section.querySelector("h2").textContent, section.querySelector(".note")?.textContent ?? "",
+        Array.from(section.querySelectorAll("label.row"), row => row.textContent.trim()),
+      ]));
+      assert.deepEqual(groups, [
+        ["Show on the page", "", ["Difficulty and tags", "Accepted count", "Acceptance rate", "Extras below the problem", "Submissions"]],
+        ["Show before you solve it", "If off, these appear once you solve it or time is up.", ["Solutions", "Navigation and AI"]],
+        ["When you open a problem", "Changes apply to the next problem you open.", ["Start with starter code", "Auto-start timer"]],
+      ]);
+      const described = await page.locator("[aria-describedby]").evaluateAll(controls => controls.map(control =>
+        [control.id, document.getElementById(control.getAttribute("aria-describedby")).textContent]));
+      assert.deepEqual(described, [
+        ["showSolutions", groups[1][1]], ["showNavigation", groups[1][1]],
+        ["startWithStarterCode", groups[2][1]], ["autoStartTimer", groups[2][1]], ["timerMode", groups[2][1]],
+        ["countdownMinutes", ""],
+      ]);
+    } finally {
+      await close();
+    }
+  },
+
+  async "the timer row follows Auto-start timer and Countdown"(browser) {
+    const { page, close } = await openPopup(browser);
+    try {
+      const autoStart = page.getByRole("switch", { name: "Auto-start timer" });
+      const minutes = page.getByLabel("Countdown minutes");
+      assert.equal(await minutes.isVisible(), false);
+      // Arrow keys move the choice, as in any radio group.
+      await page.getByRole("radio", { name: "Stopwatch" }).focus();
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await minutes.isVisible(), true);
+      const [mode, field] = await Promise.all([page.locator("#timerMode"), minutes].map(item => item.boundingBox()));
+      assert.equal(mode.y + mode.height / 2, field.y + field.height / 2, "the minutes sit beside the mode");
+      await autoStart.uncheck();
+      assert.equal(await page.locator("#timer").isVisible(), false);
+      await autoStart.check();
+      assert.equal(await minutes.isVisible(), true);
+      await page.getByRole("radio", { name: "Stopwatch" }).check();
+      assert.equal(await minutes.isVisible(), false);
+      await settle(page);
+      assert.deepEqual(await store(page), { autoStartTimer: true, timerMode: "stopwatch" });
+    } finally {
+      await close();
+    }
+  },
+
+  async "invalid minutes keep the last saved value, say so, and fit Chrome's 600px popup"(browser) {
+    const { page, close } = await openPopup(browser, { timerMode: "countdown", countdownMinutes: 45 });
+    try {
+      const minutes = page.getByLabel("Countdown minutes");
+      const size = () => page.evaluate(() => {
+        const { width, height } = document.body.getBoundingClientRect();
+        return { width, height, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      for (const invalid of ["0", "601", "1.5", ""]) {
+        await minutes.fill(invalid);
+        assert.equal(await minutes.getAttribute("aria-invalid"), "true");
+        await minutes.blur();
+        const { countdownMinutes, status } = await state(page);
+        assert.deepEqual([countdownMinutes, status], ["45", "Enter 1 to 600 minutes. Kept at 45."]);
+        assert.equal(await minutes.getAttribute("aria-invalid"), null);
+      }
+      const { width, height } = await size();
+      assert.equal(width, 320);
+      assert.ok(height <= 600, `The popup is ${height}px tall with the error line`);
+      await settle(page);
+      assert.deepEqual(await page.evaluate(() => window.storageCalls), []);
+      await minutes.fill("30");
+      assert.equal((await state(page)).status, "");
+      await settle(page);
+      assert.deepEqual(await store(page), { timerMode: "countdown", countdownMinutes: 30 });
+    } finally {
+      await close();
+    }
+  },
+
+  async "a failed save restores the switch, mode, or minutes and reports the error"(browser) {
+    const initial = { showSolutions: true, timerMode: "countdown", countdownMinutes: 45 };
+    const { page, close } = await openPopup(browser, initial);
+    try {
+      const before = await state(page);
+      for (const change of [
+        () => page.getByRole("switch", { name: "Solutions" }).click(),
+        () => page.getByRole("switch", { name: "Auto-start timer" }).click(),
+        () => page.locator("#timerMode label").first().click(),
+        () => page.getByLabel("Countdown minutes").fill("50"),
+      ]) {
+        await page.evaluate(() => { window.failNextWrite = true; });
+        await change();
+        await settle(page);
+        assert.deepEqual(await state(page), { ...before, status: "Could not save this choice. Try again." });
+        assert.equal(await page.getByLabel("Countdown minutes").isVisible(), true);
+        assert.deepEqual(await store(page), initial);
+      }
+    } finally {
+      await close();
+    }
+  },
+
+  async "Reset keeps keyboard focus and is announced"(browser) {
+    const { page, close } = await openPopup(browser, { showNavigation: true });
+    try {
+      const focused = () => page.evaluate(() => document.activeElement.id);
+      await page.keyboard.press("Tab");
+      assert.equal(await focused(), "reset");
+      await page.keyboard.press("Enter");
+      assert.equal((await state(page)).announcement, "All switches restored to their defaults.");
+      assert.equal(await focused(), "reset");
+      await page.clock.runFor(1500);
+      const after = await state(page);
+      assert.deepEqual([after.text, after.disabled, after.announcement], ["Reset", true, ""]);
+      assert.equal(await focused(), "reset");
+      await settle(page);
+      const calls = await page.evaluate(() => window.storageCalls.length);
+      await page.keyboard.press("Enter");
+      await settle(page);
+      assert.equal(await page.evaluate(() => window.storageCalls.length), calls, "an unavailable Reset does nothing");
+    } finally {
+      await close();
+    }
+  },
+
+  async "keyboard focus is visible in light and dark mode"(browser) {
+    for (const colorScheme of ["light", "dark"]) {
+      const { page, close } = await openPopup(browser, { timerMode: "countdown" }, { colorScheme });
+      try {
+        const seen = [];
+        for (let stop = 0; stop < 12; stop++) {
+          await page.keyboard.press("Tab");
+          seen.push(await page.evaluate(() => {
+            const control = document.activeElement;
+            const ringed = control.type === "radio" ? control.parentElement : control;
+            const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(ringed);
+            const luminance = color => color.match(/\d+/g).slice(0, 3).map(part => part / 255)
+              .map(part => part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)
+              .reduce((sum, part, index) => sum + part * [0.2126, 0.7152, 0.0722][index], 0);
+            const group = control.closest("section") ?? document.body;
+            const [dark, light] = [outlineColor, getComputedStyle(group).backgroundColor].map(luminance).sort((a, b) => a - b);
+            return { id: control.id || control.value, ring: `${outlineStyle} ${outlineWidth}`, visible: (light + 0.05) / (dark + 0.05) >= 3 };
+          }));
+        }
+        assert.deepEqual(seen.map(({ id }) => id), ["reset", ...toggleIds, "countdown", "countdownMinutes"]);
+        assert.ok(seen.every(({ ring, visible }) => ring === "solid 2px" && visible), `${colorScheme}: ${JSON.stringify(seen)}`);
+      } finally {
+        await close();
+      }
+    }
+  },
+
+  async "on and off stay distinguishable in high contrast"(browser) {
+    for (const colorScheme of ["light", "dark"]) {
+      const { page, close } = await openPopup(browser, {}, { colorScheme, forcedColors: "active" });
+      try {
+        const fill = selector => page.locator(selector).evaluate(element => getComputedStyle(element).backgroundColor);
+        assert.notEqual(await fill("#autoStartTimer"), await fill("#showSolutions"));
+        assert.notEqual(await fill("#timerMode label:has(:checked)"), await fill("#timerMode label:not(:has(:checked))"));
+      } finally {
+        await close();
+      }
+    }
+  },
+
+  async "Reset is unavailable when the popup opens at defaults"(browser) {
     for (const initial of [{}, { showDifficulty: false, startWithStarterCode: true, timerMode: "countdown", countdownMinutes: 9 }]) {
       const { page, close } = await openPopup(browser, initial);
       try {
         const current = await state(page);
         assert.equal(current.text, "Reset");
         assert.equal(current.disabled, true);
-        assert.equal(current.title, "All toggles are at their defaults");
+        assert.equal(current.title, "All switches are at their defaults");
       } finally {
         await close();
       }
@@ -110,16 +277,16 @@ const tests = {
   async "a changed toggle enables Reset and changing it back disables it"(browser) {
     const { page, close } = await openPopup(browser);
     try {
-      await page.getByRole("switch", { name: "Show acceptance rate" }).check();
+      await page.getByRole("switch", { name: "Acceptance rate" }).check();
       assert.deepEqual(await state(page).then(({ disabled, title }) => ({ disabled, title })),
-        { disabled: false, title: "Reset all toggles to their defaults" });
-      await page.getByRole("switch", { name: "Show acceptance rate" }).uncheck();
+        { disabled: false, title: "Restore every switch. Timer mode and minutes stay." });
+      await page.getByRole("switch", { name: "Acceptance rate" }).uncheck();
       assert.equal((await state(page)).disabled, true);
       await page.getByRole("switch", { name: "Auto-start timer" }).uncheck();
       assert.equal((await state(page)).disabled, false);
       // Timer mode and duration are not toggles, so they never enable Reset.
       await page.getByRole("switch", { name: "Auto-start timer" }).check();
-      await page.getByLabel("Start each visit with").selectOption("countdown");
+      await page.getByRole("radio", { name: "Countdown" }).check();
       await page.getByLabel("Countdown minutes").fill("40");
       assert.equal((await state(page)).disabled, true);
     } finally {
@@ -141,7 +308,7 @@ const tests = {
       assert.equal(done.disabled, false);
       assert.deepEqual(done.toggles, {
         showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false,
-        showSolutions: false, showSubmissions: false, startWithStarterCode: true, autoStartTimer: true,
+        showSolutions: false, showSubmissions: false, showNavigation: false, startWithStarterCode: true, autoStartTimer: true,
       });
       assert.equal(done.timerMode, "countdown");
       assert.equal(done.countdownMinutes, "45");
@@ -158,7 +325,7 @@ const tests = {
       assert.equal((await state(page)).text, "Done");
       await page.clock.runFor(1);
       const after = await state(page);
-      assert.deepEqual([after.text, after.disabled, after.title], ["Reset", true, "All toggles are at their defaults"]);
+      assert.deepEqual([after.text, after.disabled, after.title], ["Reset", true, "All switches are at their defaults"]);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -169,7 +336,7 @@ const tests = {
     const { page, close } = await openPopup(browser, { showSolutions: true });
     try {
       await page.locator("#reset").click();
-      await page.getByRole("switch", { name: "Show Submissions" }).check();
+      await page.getByRole("switch", { name: "Submissions" }).check();
       assert.equal((await state(page)).text, "Done");
       await page.clock.runFor(1500);
       assert.deepEqual(await state(page).then(({ text, disabled }) => [text, disabled]), ["Reset", false]);
@@ -184,7 +351,7 @@ const tests = {
     const { page, close } = await openPopup(browser);
     try {
       await page.evaluate(() => { window.holdWrites = true; });
-      await page.getByRole("switch", { name: "Show difficulty" }).check();
+      await page.getByRole("switch", { name: "Difficulty and tags" }).check();
       await page.locator("#reset").click();
       await page.evaluate(() => window.releaseWrites());
       await settle(page);
@@ -212,11 +379,11 @@ const tests = {
       assert.equal(failed.toggles.showDifficulty, true);
       assert.equal(failed.toggles.autoStartTimer, false);
       assert.equal(failed.timerMode, "countdown");
-      assert.equal(failed.status, "Could not reset the toggles. Try again.");
+      assert.equal(failed.status, "Could not reset the switches. Try again.");
       assert.deepEqual(await store(page), initial);
 
       await page.locator("#reset").click();
-      assert.equal(await page.locator("[role='status']").isHidden(), true);
+      assert.equal((await state(page)).status, "");
       await settle(page);
       assert.deepEqual(await store(page), { timerMode: "countdown" });
     } finally {
