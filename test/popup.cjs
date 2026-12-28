@@ -1,12 +1,14 @@
 // Popup unit tests: popup.html runs alone against an in-memory chrome.storage with a controlled clock.
+// The last test loads it as a real extension page, where Chrome adds its own body font.
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { chromium } = require("playwright");
+const { withExtension } = require("./harness.cjs");
 
 const root = resolve(__dirname, "..");
-const popupUrl = pathToFileURL(resolve(root, "popup.html")).href;
+const standaloneUrl = pathToFileURL(resolve(root, "popup.html")).href;
 const toggleIds = [
   "showDifficulty", "showAcceptedCount", "showAcceptanceRate", "showSupplement",
   "showSubmissions", "showSolutions", "showNavigation", "startWithStarterCode", "autoStartTimer",
@@ -53,7 +55,7 @@ async function openPopup(browser, initial = {}, options = {}) {
   page.on("pageerror", error => errors.push(error.message));
   await page.clock.install();
   await page.addInitScript(fakeStorage, initial);
-  await page.goto(popupUrl);
+  await page.goto(standaloneUrl);
   await page.waitForFunction(() => !document.querySelector("input").disabled);
   // Stop natural time so only clock.runFor advances the Done timer.
   await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
@@ -392,6 +394,50 @@ const tests = {
   },
 };
 
+// Everything Chrome's extension page defaults could change: the type and the box of every element.
+const rendering = page => page.evaluate(() => Array.from(document.querySelectorAll("body, body *"), element => {
+  const { fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, color, backgroundColor, margin, padding } = getComputedStyle(element);
+  const { x, y, width, height } = element.getBoundingClientRect();
+  return {
+    element: element.id || `${element.localName} ${element.textContent.trim().slice(0, 30)}`,
+    fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, color, backgroundColor, margin, padding,
+    box: [x, y, width, height],
+  };
+}));
+
+async function checkExtensionPage(browser, popupUrl) {
+  const extensionPage = await browser.newPage();
+  const alone = await browser.newPage();
+  await alone.addInitScript(fakeStorage, {});
+  const pages = [extensionPage, alone];
+  await Promise.all(pages.map(page => page.setViewportSize({ width: 320, height: 600 })));
+  await extensionPage.goto(popupUrl);
+  await alone.goto(standaloneUrl);
+  const states = {
+    default: async () => {},
+    countdown: page => page.getByRole("radio", { name: "Countdown" }).check(),
+    "minutes error": async page => {
+      await page.getByLabel("Countdown minutes").fill("0");
+      await page.getByLabel("Countdown minutes").blur();
+    },
+    "auto-start off": page => page.getByRole("switch", { name: "Auto-start timer" }).uncheck(),
+  };
+  for (const page of pages) await page.locator("html[data-ready]").waitFor();
+  for (const [name, enter] of Object.entries(states)) {
+    for (const page of pages) await enter(page);
+    for (const colorScheme of ["light", "dark"]) {
+      for (const page of pages) await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const [actual, design] = await Promise.all(pages.map(rendering));
+      assert.deepEqual(actual, design, `${name}, ${colorScheme}: the extension page differs from popup.css`);
+      const label = actual.find(({ element }) => element === "label Submissions");
+      assert.deepEqual([label.fontSize, label.lineHeight, label.fontFamily], ["13px", "18px", "system-ui, sans-serif"]);
+      const { box: [, , width, height] } = actual[0];
+      assert.equal(width, 320);
+      assert.ok(height <= 600, `${name}: the extension page is ${height}px tall`);
+    }
+  }
+}
+
 async function main() {
   const browser = await chromium.launch({ channel: "chromium" });
   try {
@@ -402,6 +448,8 @@ async function main() {
   } finally {
     await browser.close();
   }
+  await withExtension(checkExtensionPage);
+  console.log("ok - Chrome's extension page defaults leave the design unchanged");
 }
 
 main().catch(error => {
