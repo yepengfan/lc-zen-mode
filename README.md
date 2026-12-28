@@ -6,9 +6,9 @@ Solve with fewer distractions, start each problem fresh, and see solutions and n
 
 **Want to keep your drafts?** Turn off **Start with starter code** before opening a problem. A refresh keeps your code either way.
 
-![LeetCode Two Sum with a running native stopwatch, fresh C++ starter code, only the Description tab in the problem pane, and no problem navigation or AI button in the top bar](docs/images/focused-problem.png)
+![Two Sum on the English leetcode.com site with a running native stopwatch, fresh C++ starter code, only the Description tab in the problem pane, and no problem navigation or AI button in the top bar](docs/images/focused-problem.png)
 
-*Two Sum on leetcode.cn with the default settings. The native stopwatch is running, the problem pane shows only the description, and the top bar has no problem navigation or AI button.*
+*Two Sum on leetcode.com with the default settings. The native stopwatch is running, the problem pane shows only the description, and the top bar has no problem navigation or AI button.*
 
 ## Choose what you see
 
