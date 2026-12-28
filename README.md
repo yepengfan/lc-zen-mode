@@ -57,7 +57,7 @@ npx playwright install chromium --no-shell
 npm test
 ```
 
-The popup tests run `popup.html` on its own against in-memory storage with a controlled clock. They cover the groups and their notes, the timer controls, invalid minutes, the height limit, keyboard focus, high contrast, Reset and its announcement, write ordering, failure recovery, and matching defaults between the popup and the content script.
+The popup tests run `popup.html` on its own against in-memory storage with a controlled clock. They cover the groups and their notes, the timer controls, invalid minutes, the height limit, keyboard focus, high contrast, Reset and its announcement, write ordering, failure recovery, and matching defaults between the popup and the content script. The last one opens the popup as a real extension page and checks that Chrome's own page styles do not change its text or layout.
 
 The browser tests cover starting the built-in stopwatch and a custom countdown, default and saved auto-start settings, manual timing with auto-start disabled, and preserving the current clock when settings change. They also check that Reset updates open problem pages and keeps the timer mode and duration, and they exercise independent tab visibility with Run and Submit available, native supplemental controls, starter-code defaults and persistence, next-visit behavior, draft preservation, editor input protection, delayed rendering, and browser history navigation.
 

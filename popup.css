@@ -1,6 +1,5 @@
 :root {
   color-scheme: light dark;
-  font: 13px/18px system-ui, sans-serif;
   --page: #f3f3f5;
   --group: #fff;
   --text: #1f1f1f;
@@ -46,6 +45,8 @@ body {
   padding: 0 12px 12px;
   background: var(--page);
   color: var(--text);
+  /* Set here, not on :root, because Chrome gives the body of every extension page its own font family and size. */
+  font: 13px/18px system-ui, sans-serif;
 }
 
 h1,
