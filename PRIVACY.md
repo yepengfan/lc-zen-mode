@@ -1,14 +1,18 @@
 # LC Zen Mode privacy policy
 
-This policy applies to versions 0.1.0 and 0.1.1 of the LC Zen Mode Chrome extension.
+This policy applies to the LC Zen Mode Chrome extension.
 
 ## LeetCode page access
 
-On `leetcode.com` and `leetcode.cn` problem pages, the extension uses the page address and inspects page elements and text locally in your browser. It uses this access to hide selected problem details and tabs and operate LeetCode's built-in timer and editor reset. The extension activates LeetCode's own reset and confirmation controls, which can discard existing editor changes and restore the starter code. The extension does not save or submit your solution code.
+On `leetcode.com` and `leetcode.cn` problem pages, the extension uses the page address and inspects page elements and text locally in your browser. It uses this access to hide selected problem details, tabs, navigation, and AI controls, to notice when a submission you make is accepted or your countdown ends, and to operate LeetCode's built-in timer and editor reset. The extension activates LeetCode's own reset and confirmation controls, which can discard existing editor changes and restore the starter code. The extension does not save or submit your solution code.
 
 ## Preferences stored on your device
 
 The extension saves only your visibility and timer preferences in Chrome's local extension storage (`chrome.storage.local`). You can change these choices in the extension popup, including whether to show the Solutions and Submissions tabs and what countdown duration to use. They are not synced across devices, and Chrome deletes them when you uninstall the extension.
+
+## Attempt progress kept in the tab
+
+So that a refresh can continue your attempt, the extension keeps a short note in the tab's session storage on the LeetCode site (`sessionStorage`). It holds the problem's name from the page address, whether the starter code, timer, and submission steps are done, whether the problem is solved, and the ID numbers of submissions made in this attempt. It contains no code. It is replaced when you open another problem, and Chrome deletes it when you close the tab.
 
 ## Data transmission and sharing
 
