@@ -1,11 +1,15 @@
 const assert = require("node:assert/strict");
-const { mkdtemp, rm } = require("node:fs/promises");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const { mkdtemp, readFile, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright");
 
 const extension = resolve(process.env.LC_ZEN_EXTENSION_DIR ?? resolve(__dirname, ".."));
 const manifest = require(resolve(extension, "manifest.json"));
+const loadExtension = ["--disable-extensions-except=" + extension, "--load-extension=" + extension];
 
 async function popupURL(browser) {
   const page = await browser.newPage();
@@ -30,7 +34,7 @@ async function withExtension(run, { args = [], ...options } = {}) {
     browser = await chromium.launchPersistentContext(profile, {
       channel: "chromium",
       ...options,
-      args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension, ...args, ...more],
+      args: [...loadExtension, ...args, ...more],
     });
     return browser;
   };
@@ -49,4 +53,36 @@ async function withExtension(run, { args = [], ...options } = {}) {
   }
 }
 
-module.exports = { withExtension };
+// Playwright makes every tab it starts believe that it is on screen. Here only the front tab of a window
+// is, like in Chrome itself, so this starts Chrome directly and attaches without Playwright's defaults.
+async function withBackgroundTabs(run) {
+  const profile = await mkdtemp(join(tmpdir(), "lc-zen-mode-"));
+  const chrome = spawn(chromium.executablePath(), ["--headless=new", "--user-data-dir=" + profile, "--remote-debugging-port=0",
+    // Playwright leaves the sandbox out too. CI runners do not allow it.
+    "--no-sandbox", "--no-first-run", "--use-mock-keychain", "--password-store=basic", ...loadExtension, "about:blank"], { stdio: "ignore" });
+  const exited = once(chrome, "exit");
+  let browser;
+  try {
+    let port;
+    for (const deadline = Date.now() + 20000; !port; await delay(50)) {
+      assert.ok(Date.now() < deadline && chrome.exitCode === null, "Chrome must start");
+      port = (await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0];
+    }
+    browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, { noDefaults: true });
+    const [context] = browser.contexts();
+    await run(context, await popupURL(context));
+  } finally {
+    await browser?.close();
+    chrome.kill();
+    await exited;
+    await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+// Chrome can take a while to release the lock of a tab that just closed. Needs a page on the same site.
+async function lockReleased(page, slug) {
+  await page.waitForFunction(async slug => !(await navigator.locks.query()).held
+    .some(({ name }) => name.startsWith(`lc-zen-attempt/${slug}/`)), slug, { polling: 50, timeout: 15000 });
+}
+
+module.exports = { lockReleased, withBackgroundTabs, withExtension };

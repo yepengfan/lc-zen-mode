@@ -1,4 +1,4 @@
-// Returning to a problem: Back, Chrome's back/forward cache, a duplicated tab, and a browser restart.
+// Returning to a problem: Back, Chrome's back/forward cache, a duplicated tab, and a browser restart with several tabs.
 // These need real page loads, so a local server stands in for both sites instead of intercepted requests.
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -41,10 +41,10 @@ async function runHost(host, port, { keepPages }) {
     attempt: JSON.parse(sessionStorage.getItem("lc-zen-attempt")),
   }));
   const events = page => page.evaluate(() => window.events);
-  async function open(browser, slug) {
+  async function open(browser, slug, address = problem(slug)) {
     const page = await browser.newPage();
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(problem(slug));
+    await page.goto(address);
     await started(page, slug);
     await page.locator("#code").fill(slug + " work");
     await page.waitForFunction(() => document.querySelector("#readout").textContent >= "00:00:01");
@@ -120,17 +120,29 @@ async function runHost(host, port, { keepPages }) {
     assert.equal((await snapshot(page)).code, "restored work", "the first tab keeps its code");
     await duplicate.close();
 
+    // Two more tabs in the session: another problem, and the same problem opened again.
+    const other = await open(browser, "other");
+    const again = await browser.newPage();
+    await again.goto(problem("restored"));
+    await again.waitForTimeout(settled + 1000);
+    assert.deepEqual(await events(again), [], "a second tab joins the attempt");
+    // The other site has its own attempts, code, and clock.
+    const otherSite = await open(browser, "restored", problem("restored").replace(host, host.endsWith(".cn") ? "leetcode.com" : "leetcode.cn"));
+    await otherSite.close();
+
     before = await snapshot(page);
+    const otherBefore = await snapshot(other);
     // Chrome writes a tab's session storage to disk a few seconds after it changed.
     await page.waitForTimeout(6000);
     browser = await restart();
-    const deadline = Date.now() + 15000;
-    while (!(page = browser.pages().find(page => page.url().startsWith(problem("restored"))))) {
-      assert.ok(Date.now() < deadline, "the tab must be restored");
+    const restored = slug => browser.pages().filter(page => page.url().startsWith(problem(slug)));
+    for (const deadline = Date.now() + 15000; restored("restored").length < 2 || !restored("other").length;) {
+      assert.ok(Date.now() < deadline, "the tabs must be restored");
       await new Promise(done => setTimeout(done, 100));
     }
-    await assertContinued(page, before, [], "a browser restart");
-    console.log(`${host} ok - a duplicated tab and a browser restart continue the attempt`);
+    for (const page of restored("restored")) await assertContinued(page, before, [], "a browser restart");
+    await assertContinued(restored("other")[0], otherBefore, [], "a browser restart with another problem");
+    console.log(`${host} ok - a duplicated tab and a browser restart with several tabs continue the attempts`);
   }
 
   await withExtension(async (browser, popupUrl, restart) => {

@@ -12,7 +12,11 @@ The extension saves only your visibility and timer preferences in Chrome's local
 
 ## Attempt progress kept in the tab
 
-So that returning to the page can continue your attempt, the extension keeps a short note in the tab's session storage on the LeetCode site (`sessionStorage`). It holds the problem's name from the page address, whether the starter code, timer, and submission steps are done, whether the problem is solved, and the ID numbers of submissions made in this attempt. It contains no code. It is replaced when you open another problem, and it otherwise stays as long as the tab. Chrome copies it to a duplicated tab, and keeps it with a tab it can restore, such as after a browser restart or for **Reopen closed tab**.
+So that returning to the page can continue your attempt, the extension keeps a short note in the tab's session storage on the LeetCode site (`sessionStorage`). It holds the problem's name from the page address, a random ID for the attempt, whether the starter code, timer, and submission steps are done, whether the problem is solved, and the ID numbers of submissions made in this attempt. It contains no code. It is replaced when you open another problem, and it otherwise stays as long as the tab. Chrome copies it to a duplicated tab, and keeps it with a tab it can restore, such as after a browser restart or for **Reopen closed tab**.
+
+## Attempts shared between open tabs
+
+So that tabs do not disturb each other, an open problem tab holds a browser lock (Web Locks) on the LeetCode site while its attempt is unfinished. The lock's name contains the problem's name and the attempt's random ID. Chrome removes it when the tab closes. LeetCode has one clock for all tabs, so the extension also saves the random ID of the attempt that started it in the LeetCode site's local storage (`localStorage`, one entry named `lc-zen-clock`). The entry is replaced each time a clock is started and stays until you clear the site's data. It contains no code or problem name, and neither the lock nor the entry is sent anywhere by the extension. LeetCode's own pages could read both.
 
 ## Data transmission and sharing
 
