@@ -5,13 +5,13 @@ function problemPage(chinese) {
     title: "示例题目", solutions: "题解", submissions: "提交记录", ask: "问下 Leet", resetCode: "重置代码",
     message: "您将放弃所有更改并初始化代码", cancel: "取消", confirm: "确认", accepted: "通过", wrong: "解答错误",
     stopwatch: "计时", timer: "倒计时", more: "更多操作", reset: "重置", start: "开始", pause: "暂停", resume: "继续",
-    startStopwatch: "开始计时", startTimer: "开始倒计时", endTimer: "重置倒计时", close: "关闭",
+    startStopwatch: "开始计时", plan: "面试经典 150 题", startTimer: "开始倒计时", endTimer: "重置倒计时", close: "关闭",
   } : {
     title: "Example problem", solutions: "Solutions", submissions: "Submissions", ask: "Ask Leet",
     resetCode: "Reset to default code definition", message: "Your current code will be discarded and reset to the default code!",
     cancel: "Cancel", confirm: "Confirm", accepted: "Accepted", wrong: "Wrong Answer",
     stopwatch: "Stopwatch", timer: "Timer", more: "More actions", reset: "Reset", start: "Start", pause: "Pause", resume: "Resume",
-    startStopwatch: "Start Stopwatch", startTimer: "Start Timer", endTimer: "Reset Timer", close: "Close",
+    startStopwatch: "Start Stopwatch", plan: "Top Interview 150", startTimer: "Start Timer", endTimer: "Reset Timer", close: "Close",
   };
   return `<!doctype html><meta charset="utf-8"><title>Attempt fixture</title><style>
       body { margin: 0; } nav { display: flex; height: 48px; } nav ul { display: flex; margin: 0; padding: 0; } nav svg { width: 12px; height: 12px; }
@@ -166,7 +166,7 @@ function start(labels, chinese) {
           tab.classList.toggle("flexlayout__tab_button--selected", index === node.selected);
           tab.classList.toggle("flexlayout__tab_button--unselected", index !== node.selected);
           // Like FlexLayout, a tab is chosen by a press and release, not by a click event.
-          tab.onmousedown = () => document.addEventListener("mouseup", () => { node.selected = index; saveLayout(); drawLayout(); route(node.tabs[index]); }, { once: true });
+          tab.onmousedown = () => performance.now() < Number(option("respondsAfter") ?? 0) || document.addEventListener("mouseup", () => { node.selected = index; saveLayout(); drawLayout(); route(node.tabs[index]); }, { once: true });
         });
         pane.querySelector("button").onclick = () => { node.maximized = !node.maximized; saveLayout(); drawLayout(); };
         node.tabs.forEach((name, index) => {
@@ -218,19 +218,36 @@ function start(labels, chinese) {
 
   // Submissions: Submit posts to the problem, then polls the new id until it is judged.
   const wait = ms => new Promise(done => setTimeout(done, ms));
-  function route(tab, id) {
-    const path = { description: "description/", editorial: "editorial/", solutions: "solutions/", submissions: "submissions/", submission: `submissions/${id}/` }[tab];
+  let submission;
+  let post;
+  function route(tab) {
+    const path = {
+      description: "description/", editorial: "editorial/", solutions: post ? `solutions/${post}/a-post/` : "solutions/",
+      submissions: "submissions/", "submission-detail": `submissions/${submission}/`, "solution-post": `solutions/${post}/a-post/`,
+    }[tab];
     if (path) history.replaceState(null, "", `/problems/${slug()}/${path}`);
   }
+  // LeetCode opens another tab right after the selected one of the pane it chose.
+  function openTab(name, beside) {
+    if (tabsets().some(({ tabs }) => tabs.includes(name))) return;
+    const node = tabsets().find(({ tabs }) => tabs.includes(beside));
+    node.tabs.splice(node.selected + 1, 0, name);
+  }
+  function closeTab(name) {
+    for (const node of tabsets()) {
+      if (!node.tabs.includes(name)) continue;
+      node.tabs = node.tabs.filter(tab => tab !== name);
+      node.selected = 0;
+    }
+  }
   function showSubmission(id, verdict) {
-    const node = tabsets().find(({ tabs }) => tabs.includes("submissions"));
-    // LeetCode opens the result right after the selected tab.
-    if (!node.tabs.includes("submission-detail")) node.tabs.splice(node.selected + 1, 0, "submission-detail");
+    submission = id;
+    openTab("submission-detail", "submissions");
     contents["submission-detail"].innerHTML = verdict === "accepted"
       ? `<span data-e2e-locator="submission-result">${labels.accepted}</span>`
       : verdict === "wrong" ? `<span data-e2e-locator="console-result">${labels.wrong}</span>` : "Judging";
     selectTab("submission-detail");
-    route("submission", id);
+    route("submission-detail");
   }
   window.openSubmission = async (id, verdict, recheck) => {
     if (recheck) await fetch(`/submissions/detail/${id}/v2/check/`);
@@ -281,17 +298,51 @@ function start(labels, chinese) {
     setTimeout(() => { mountReset(); mountClock(); }, Number(option("setupDelay") ?? 0));
   }
 
+  // Any other address than Description's selects its tab over the saved layout, and results and single posts open again.
+  function openAddress() {
+    closeTab("submission-detail");
+    closeTab("solution-post");
+    const [, , , tab, id] = location.pathname.split("/");
+    if (tab === "solutions" && id) {
+      post = id;
+      contents.solutions.textContent = "post " + id;
+      if (option("ownTab")) {
+        // LeetCode can be set to open a post in its own tab, beside the code, a moment later.
+        contents["solution-post"].textContent = "post " + id;
+        drawLayout();
+        setTimeout(() => { openTab("solution-post", "code"); selectTab("solution-post"); }, 10);
+        return;
+      }
+    }
+    const node = tab !== "description" && tabsets().find(({ tabs }) => tabs.includes(tab));
+    if (node) node.selected = node.tabs.indexOf(tab);
+    if (tab === "submissions" && id) {
+      // Opened by its address, the result goes beside the code and the list is selected in its own pane.
+      // It opens a moment later, if the address still names it.
+      setTimeout(() => {
+        if (!location.pathname.includes(`/submissions/${id}/`)) return;
+        openTab("submission-detail", "code");
+        const judged = JSON.parse(option("judged") ?? "null");
+        showSubmission(id, judged?.id === id ? judged.verdict : "accepted");
+      }, 50);
+    }
+    drawLayout();
+  }
+
   function mount() {
     // The notice at zero stays open when the page swaps the problem underneath.
     if (!dialog?.dataset.notice) closeDialog();
     document.querySelector("#clock")?.remove();
     app.innerHTML = `<nav><ul><a href="/">Logo</a><li id="logo-divider"><i style="display:block;width:1px;height:16px"></i></li></ul>`
-      + `<div id="problem-nav" style="display:flex"><div role="button"><svg class="fa-indent" width="12" height="12"></svg></div>`
+      // A study plan shows its picture and name where the problem list has an icon.
+      + `<div id="problem-nav" style="display:flex">` + (new URLSearchParams(location.search).get("envType") === "study-plan-v2"
+        ? `<div id="plan" role="button"><img alt="" width="12" height="12">${labels.plan}</div>`
+        : `<div role="button"><svg class="fa-indent" width="12" height="12"></svg></div>`)
       + `<div data-e2e-locator="nav-prev">&lt;</div><div data-e2e-locator="nav-next">&gt;</div><div role="button"><svg class="fa-shuffle" width="12" height="12"></svg></div></div>`
       + `<div id="ide-top-btns" style="display:flex;position:absolute;left:600px;transform:translateX(-50%)"><button id="run">Run</button><button id="submit">Submit</button><div id="note" role="button">Note</div>`
       + `<div class="ai-agent-guide"><div id="ask" role="button" aria-label="${labels.ask}">AI</div></div></div></nav><div id="qd-content"><div class="flexlayout__layout"></div></div>`;
     layout = app.querySelector(".flexlayout__layout");
-    for (const name of ["description", "editorial", "solutions", "submissions", "submission-detail", "code", "testcase", "result", "ai-agent"]) {
+    for (const name of ["description", "editorial", "solutions", "solution-post", "submissions", "submission-detail", "code", "testcase", "result", "ai-agent"]) {
       contents[name] = document.createElement("div");
       contents[name].id = name === "code" ? "editor" : name + "-content";
       contents[name].textContent = name;
@@ -306,16 +357,12 @@ function start(labels, chinese) {
       drawLayout();
     };
     new ResizeObserver(drawLayout).observe(layout);
-    drawLayout();
+    openAddress();
     mountEditor();
-    const judged = JSON.parse(option("judged") ?? "null");
-    const id = /submissions\/(\d+)/.exec(location.pathname)?.[1];
-    if (id) showSubmission(id, judged?.id === id ? judged.verdict : "accepted");
   }
   window.closeSubmission = () => {
-    const node = tabsets().find(({ tabs }) => tabs.includes("submissions"));
-    node.tabs = node.tabs.filter(name => name !== "submission-detail");
-    node.selected = 0;
+    closeTab("submission-detail");
+    tabsets().find(({ tabs }) => tabs.includes("description")).selected = 0;
     saveLayout();
     drawLayout();
   };

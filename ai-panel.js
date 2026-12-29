@@ -45,7 +45,7 @@ globalThis.lcZenAiPanel = (() => {
     for (const element of document.querySelectorAll(`[${name}]`)) element.removeAttribute(name);
   }
 
-  function click(tab) {
+  function select(tab) {
     // FlexLayout selects tabs through its drag handling, so click() alone does nothing.
     const { left, top } = tab.getBoundingClientRect();
     const init = { bubbles: true, cancelable: true, button: 0, clientX: left + 1, clientY: top + 1 };
@@ -75,7 +75,7 @@ globalThis.lcZenAiPanel = (() => {
     if (tabset && layout?.contains(tabset)) {
       // Leave the tab alone if the user has chosen another one since.
       if (replacedTab?.isConnected && replacedTab.classList.contains(selectedClass)
-          && tabset.contains(replacedTab)) click(tab);
+          && tabset.contains(replacedTab)) select(tab);
       if (maximized && tabset.style.display !== "none") toggleMaximized(tabset);
     }
     replacedTab = undefined;
@@ -192,7 +192,7 @@ globalThis.lcZenAiPanel = (() => {
         const previous = siblings.filter(sibling =>
           sibling.compareDocumentPosition(tab) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1);
         replacedTab = previous ?? siblings[0];
-        click(replacedTab);
+        select(replacedTab);
       }
       return;
     }
@@ -256,8 +256,11 @@ globalThis.lcZenAiPanel = (() => {
   });
   // Some navigations never leave the page, such as a download.
   addEventListener("pointerdown", stay, true);
+  // Others return to the same page, kept by Chrome.
+  addEventListener("pageshow", stay);
 
   return {
+    select,
     update(hidden) {
       if (hide && !hidden) restoreSelection();
       hide = hidden;

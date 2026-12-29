@@ -49,6 +49,20 @@ async function runHost(browser, host, popupUrl) {
     sample();
   });
   const fades = page => page.evaluate(() => window.fades);
+  // The names of selectors that were on screen in any frame, from the first one of every page.
+  const watchFrames = (page, watched) => page.addInitScript(watched => {
+    window.seen = new Set();
+    const sample = () => {
+      for (const [name, selector] of Object.entries(watched)) {
+        for (const element of document.querySelectorAll(selector)) {
+          if (element.getClientRects().length && getComputedStyle(element).visibility === "visible") window.seen.add(`${name} ${element.id}`);
+        }
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  }, watched);
+  const seen = page => page.evaluate(() => [...window.seen]);
   const solutionTabs = [...(chinese ? [] : ["editorial"]), "solutions"].map(buttonOf);
   async function assertSolved(page, solved, message) {
     for (const selector of [...topBar, ...solutionTabs]) await visible(page, selector, solved, message);
@@ -68,7 +82,7 @@ async function runHost(browser, host, popupUrl) {
   }
 
   const checks = {
-    async "a refresh continues the attempt and anything else starts a new one"() {
+    async "a refresh continues the attempt, and another problem or a new visit starts one"() {
       const page = await open("one");
       await started(page, "one");
       await code(page).fill("my work");
@@ -100,12 +114,19 @@ async function runHost(browser, host, popupUrl) {
       await page.evaluate(() => window.enter("one"));
       await started(page, "one");
       await code(page).fill("my work");
-      await page.goto(origin + "/problemset/");
-      await page.reload();
+      await page.goto(url("two"));
+      await started(page, "two");
       await page.goBack();
       await started(page, "one");
 
-      // A closed and reopened tab.
+      // Opened again from the problem list, also after that page was refreshed.
+      await code(page).fill("my work");
+      await page.goto(origin + "/problemset/");
+      await page.reload();
+      await page.goto(url("one"));
+      await started(page, "one");
+
+      // The same address in a new tab.
       await code(page).fill("my work");
       await page.close();
       const reopened = await open("one");
@@ -321,6 +342,146 @@ async function runHost(browser, host, popupUrl) {
       assert.equal(await navigation.isChecked(), false);
       await assertSolved(page, false, "after Reset");
       assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get()), {});
+      await page.close();
+    },
+
+    async "problem navigation of a study plan is hidden"() {
+      const page = await browser.newPage();
+      await watchFrames(page, { navigation: "#problem-nav, #plan, [data-e2e-locator='nav-next']" });
+      await page.goto(url("plan") + "?envType=study-plan-v2&envId=top-interview-150");
+      await started(page, "plan");
+      assert.deepEqual(await seen(page), [], "it must not flash");
+      await assertSolved(page, false, "in a study plan");
+      await settings({ showNavigation: true });
+      await visible(page, "#plan", true, "with the switch on");
+      await settings({ showNavigation: false });
+      await visible(page, "#plan", false, "with the switch off");
+      await page.evaluate(() => window.submit("301", "accepted"));
+      await visible(page, "#plan", true, "once solved");
+      await popup.evaluate(() => chrome.storage.local.clear());
+      await page.close();
+    },
+
+    async "a hidden tab opened by its address shows Description"() {
+      const spoilers = "#editorial-content, #solutions-content, #solution-post-content, #submissions-content";
+      const names = [...(chinese ? [] : ["editorial"]), "solutions", "submissions"];
+      const opened = async path => {
+        const page = await browser.newPage();
+        await watchFrames(page, { content: spoilers });
+        await page.goto(`${origin}/problems/link/${path}`);
+        return page;
+      };
+      const assertDescription = async (page, message) => {
+        await visible(page, "#description-content", true, message);
+        await page.waitForURL(url("link"));
+        await visible(page, buttonOf("description") + ".flexlayout__tab_button--selected", true, message);
+        await visible(page, "#editor", true, message);
+        await page.waitForTimeout(settled);
+        assert.deepEqual(await seen(page), [], `no flash: ${message}`);
+      };
+      for (const path of [...names, "solutions/12/a-post"]) {
+        const page = await opened(path + "/");
+        await assertDescription(page, path);
+        await page.reload();
+        await assertDescription(page, path + " after a refresh");
+        await page.close();
+      }
+
+      // A page that does not respond to clicks yet, and a post that LeetCode opens over the code.
+      let page = await opened("description/");
+      await page.evaluate(() => localStorage.setItem("fixture.respondsAfter", "900"));
+      await page.goto(`${origin}/problems/link/solutions/`);
+      await assertDescription(page, "while the page loads");
+      await page.evaluate(() => {
+        localStorage.removeItem("fixture.respondsAfter");
+        localStorage.setItem("fixture.ownTab", "1");
+      });
+      await page.goto(`${origin}/problems/link/solutions/12/a-post/`);
+      await page.locator("#solution-post_tab").waitFor({ state: "attached" });
+      await assertDescription(page, "a post in its own tab");
+      await visible(page, buttonOf("solution-post"), false, "a post in its own tab");
+      await page.evaluate(() => localStorage.removeItem("fixture.ownTab"));
+      await page.close();
+
+      // With its own switch on, a link works normally, until the switch is turned off.
+      for (const name of names) {
+        const key = name === "submissions" ? "showSubmissions" : "showSolutions";
+        await settings({ showSolutions: false, showSubmissions: false, [key]: true });
+        page = await opened(name + "/");
+        await visible(page, `#${name}-content`, true, "with the switch on");
+        await page.waitForTimeout(settled);
+        assert.match(page.url(), new RegExp(`/${name}/$`));
+        // The other switch does not matter.
+        const other = key === "showSolutions" ? "showSubmissions" : "showSolutions";
+        await settings({ [other]: true });
+        await settings({ [other]: false });
+        await page.waitForTimeout(settled);
+        await visible(page, `#${name}-content`, true, "after the other switch changed");
+        await settings({ [key]: false });
+        await visible(page, "#description-content", true, "switched off while reading " + name);
+        await visible(page, `#${name}-content`, false, "switched off while reading " + name);
+        await page.waitForURL(url("link"));
+        await page.close();
+      }
+
+      // Without a neighbor in its pane the content stays hidden, and nothing keeps selecting tabs.
+      page = await opened("description/");
+      await page.evaluate(() => {
+        window.setLayout({ children: [{ weight: 30, tabs: ["description"], selected: 0 }, { weight: 30, tabs: ["solutions", "submissions"], selected: 0 }, { weight: 40, tabs: ["code", "testcase", "result"], selected: 0 }] });
+        window.presses = 0;
+        document.addEventListener("mousedown", () => { window.presses += 1; }, true);
+      });
+      await page.waitForTimeout(1200);
+      await visible(page, "#solutions-content", false, "alone in its pane");
+      assert.equal(await page.evaluate(() => window.presses), 0);
+      await page.evaluate(() => window.setLayout(window.defaultLayout));
+
+      // Once solved, the tabs and their addresses work.
+      await page.evaluate(() => window.submit("302", "accepted"));
+      await assertSolved(page, true, "after a redirect");
+      await page.evaluate(() => window.closeSubmission());
+      await page.goto(`${origin}/problems/unsolved-link/description/`);
+      await page.evaluate(() => window.submit("303", "accepted"));
+      await assertSolved(page, true, "before reading solutions");
+      await page.evaluate(() => { history.replaceState(null, "", "/problems/unsolved-link/solutions/"); });
+      await page.reload();
+      await visible(page, "#solutions-content", true, "solved");
+      await popup.evaluate(() => chrome.storage.local.clear());
+      await page.close();
+    },
+
+    async "the result of a submission stays on screen"() {
+      const page = await open("result");
+      await started(page, "result");
+      const assertResult = async (id, message) => {
+        await visible(page, "#submission-detail-content", true, message);
+        await page.waitForTimeout(settled);
+        await visible(page, "#submission-detail-content", true, message);
+        assert.match(page.url(), new RegExp(`/submissions/${id}/$`), message);
+      };
+      await page.evaluate(() => window.run());
+      await visible(page, "#result-content", true, "after Run");
+      await page.waitForTimeout(settled);
+      await visible(page, "#result-content", true, "after Run");
+      await page.evaluate(() => window.submit("401", "wrong"));
+      await assertResult("401", "after Submit");
+      for (const values of [{ showSubmissions: true }, { showSubmissions: false }, { showSolutions: true }, { showSolutions: false }]) {
+        await settings(values);
+        await assertResult("401", "after a switch changed: " + JSON.stringify(values));
+      }
+      // After a refresh the result is beside the code, and the hidden list gives way to the statement.
+      await page.reload();
+      await assertResult("401", "after a refresh");
+      await visible(page, "#description-content", true, "after a refresh");
+      await visible(page, "#submissions-content", false, "after a refresh");
+
+      // The same while it is judged, and the result still counts.
+      await page.evaluate(() => { window.submit("402", "accepted"); });
+      await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("lc-zen-attempt")).submissions.includes("402"));
+      await page.reload();
+      await assertResult("402", "after a refresh during judging");
+      await assertSolved(page, true, "after a refresh during judging");
+      await popup.evaluate(() => chrome.storage.local.clear());
       await page.close();
     },
 

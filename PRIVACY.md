@@ -12,7 +12,7 @@ The extension saves only your visibility and timer preferences in Chrome's local
 
 ## Attempt progress kept in the tab
 
-So that a refresh can continue your attempt, the extension keeps a short note in the tab's session storage on the LeetCode site (`sessionStorage`). It holds the problem's name from the page address, whether the starter code, timer, and submission steps are done, whether the problem is solved, and the ID numbers of submissions made in this attempt. It contains no code. It is replaced when you open another problem, and Chrome deletes it when you close the tab.
+So that returning to the page can continue your attempt, the extension keeps a short note in the tab's session storage on the LeetCode site (`sessionStorage`). It holds the problem's name from the page address, whether the starter code, timer, and submission steps are done, whether the problem is solved, and the ID numbers of submissions made in this attempt. It contains no code. It is replaced when you open another problem, and it otherwise stays as long as the tab. Chrome copies it to a duplicated tab, and keeps it with a tab it can restore, such as after a browser restart or for **Reopen closed tab**.
 
 ## Data transmission and sharing
 

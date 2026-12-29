@@ -8,13 +8,18 @@
 }
 
 html[data-lc-zen-problem]:not([data-lc-zen-show-solutions]) :is(
-  .flexlayout__tab_button:has(> .flexlayout__tab_button_content > :is(#editorial_tab, #solutions_tab)),
-  .flexlayout__tabset_tab_divider:has(+ .flexlayout__tab_button > .flexlayout__tab_button_content > :is(#editorial_tab, #solutions_tab))
+  .flexlayout__tab_button:has(> .flexlayout__tab_button_content > :is(#editorial_tab, #solutions_tab, #solution-post_tab)),
+  .flexlayout__tabset_tab_divider:has(+ .flexlayout__tab_button > .flexlayout__tab_button_content > :is(#editorial_tab, #solutions_tab, #solution-post_tab))
 ),
 html[data-lc-zen-problem]:not([data-lc-zen-show-submissions]) :is(
   .flexlayout__tab_button:has(> .flexlayout__tab_button_content > #submissions_tab),
   .flexlayout__tabset_tab_divider:has(+ .flexlayout__tab_button > .flexlayout__tab_button_content > #submissions_tab)
 ) {
+  display: none !important;
+}
+
+/* The content of a hidden tab that is still selected, until practice.js has selected another one. */
+html[data-lc-zen-problem] [data-lc-zen-closed] {
   display: none !important;
 }
 
@@ -26,7 +31,7 @@ html[data-lc-zen-problem]:not([data-lc-zen-show-navigation]) .ai-agent-guide:has
 /* Problem navigation and the Leet AI entry points. LeetCode's own test ids, icons and class names
    identify them because the labels differ between the two sites. */
 html[data-lc-zen-problem]:not([data-lc-zen-show-navigation]) :is(
-  nav:has(#ide-top-btns) div:has(> [role="button"] .fa-indent):has(> [data-e2e-locator="nav-next"]),
+  nav:has(#ide-top-btns) div:has(> [data-e2e-locator="nav-next"]),
   nav:has(#ide-top-btns) ul:has(> a[href="/"]) > li,
   [role="button"][aria-label$=" Leet"]:not(.ai-agent-guide *),
   [role="tooltip"][aria-live="polite"]:has([class*="leetText"]),

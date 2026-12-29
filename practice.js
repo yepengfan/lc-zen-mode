@@ -34,14 +34,21 @@
   // Everything solving brings back: problem navigation, the AI button and panel, and solution tabs.
   const returningItems = [
     "nav div:has(> [data-e2e-locator='nav-next'])", ".ai-agent-guide", "[data-lc-zen-ai]",
-    ".flexlayout__tab_button:has(#editorial_tab, #solutions_tab, #ai-agent_tab)",
+    ".flexlayout__tab_button:has(#editorial_tab, #solutions_tab, #solution-post_tab, #ai-agent_tab)",
   ].join();
+  const tabSelector = ".flexlayout__tab_button";
+  const selectedTab = ".flexlayout__tab_button--selected";
+  // The tabs practice.css hides with each switch. LeetCode can open one solution in a tab of its own.
+  const solutionTabs = "#editorial_tab, #solutions_tab, #solution-post_tab";
+  const submissionsTab = "#submissions_tab";
+  const closedAttribute = "data-lc-zen-closed";
   const attemptKey = "lc-zen-attempt";
   const aiPanel = globalThis.lcZenAiPanel;
   const settleMs = 300;
   const confirmationMs = 2000;
   const timerSetupMs = 5000;
   const noticeCloseMs = 600;
+  const tabRetryMs = 500;
   const initialSlug = route(location.pathname);
   const defaults = {
     showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false,
@@ -52,8 +59,10 @@
   const preferenceKeys = Object.keys(preferences);
   const changedPreferences = new Set();
 
-  // LeetCode reports a refresh, and a tab Chrome unloaded to save memory, as a reload.
-  const reloaded = document.wasDiscarded || performance.getEntriesByType("navigation")[0]?.type === "reload";
+  // Going back, a restored tab, and a duplicated tab all report back_forward. Like a refresh, and a tab
+  // Chrome unloaded to save memory, they return to a page instead of opening it.
+  const returned = document.wasDiscarded
+    || ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0]?.type);
 
   let visit;
   let previouslyVisited = false;
@@ -68,6 +77,15 @@
 
   function route(path) {
     return /^\/problems\/([^/]+)(?:\/(?:description|editorial|solutions|submissions)(?:\/.*)?)?\/?$/.exec(path)?.[1];
+  }
+
+  function submissionId() {
+    return /^\/problems\/[^/]+\/submissions\/(\d+)\/?$/.exec(location.pathname)?.[1];
+  }
+
+  function hiddenTabRoute() {
+    const tab = /^\/problems\/[^/]+\/(editorial|solutions|submissions)(?:\/|$)/.exec(location.pathname)?.[1];
+    return tab && !submissionId() && !(tab === "submissions" ? preferences.showSubmissions : solutionsShown());
   }
 
   function descriptionRoute() {
@@ -141,7 +159,8 @@
 
   function hideStatementMetadata(visit) {
     const hidden = new Map();
-    const content = descriptionRoute() && Array.from(document.querySelectorAll(statementSelector)).find(visible);
+    // Description can also be on screen beside a submission's result, whose address the page then has.
+    const content = Array.from(document.querySelectorAll(statementSelector)).find(visible);
     if (content) {
       let scope = content.closest("#description, [role='tabpanel']");
       let title = scope && titleLink(scope, visit.slug);
@@ -246,7 +265,8 @@
     }
   }
 
-  // The attempt lives in this tab's session storage so that a refresh continues it.
+  // The attempt lives in this tab's session storage so that returning to the page continues it. Leaving
+  // for anything but another problem keeps the note, and only returning reads it.
   function newAttempt(slug) {
     return { slug, starterCode: false, timer: false, counting: false, solved: false, submitted: false, submissions: [] };
   }
@@ -266,14 +286,6 @@
       sessionStorage.setItem(attemptKey, JSON.stringify(visit.attempt));
     } catch {
       // The page still works when storage is unavailable or full. A refresh then starts over.
-    }
-  }
-
-  function forgetAttempt() {
-    try {
-      sessionStorage.removeItem(attemptKey);
-    } catch {
-      // Nothing was stored.
     }
   }
 
@@ -352,7 +364,7 @@
   // An older Accepted submission opens the same result pane, so its id must belong to this attempt.
   function updateAccepted(visit) {
     if (visit.attempt.solved || !visit.attempt.submissions.length && !visit.attempt.submitted) return;
-    const id = /^\/problems\/[^/]+\/submissions\/(\d+)\/?$/.exec(location.pathname)?.[1];
+    const id = submissionId();
     const results = id ? Array.from(document.querySelectorAll(acceptedResult)).filter(visible) : [];
     // Seeing this submission without a result first proves that a later one is its own.
     if (id && !results.length) visit.judging = id;
@@ -374,6 +386,49 @@
       setTimeout(schedule, settleMs + 1);
     } else if (now >= visit.accepted.at) {
       solve(visit);
+    }
+  }
+
+  // An address, a link, or a switch turned off can leave a tab selected whose button is hidden.
+  // Its content is hidden at once, and Description, or else a neighbor, takes its place.
+  function closeHiddenTabs(visit) {
+    const names = [!solutionsShown() && solutionTabs, !preferences.showSubmissions && submissionsTab].filter(Boolean).join();
+    const tabs = visit && names ? Array.from(document.querySelectorAll(`${selectedTab}:has(${names})`)) : [];
+    const contents = new Set(tabs.map(tab => {
+      const path = tab.dataset.layoutPath?.replace(/\/tb(\d+)$/, "/t$1");
+      return path && tab.closest(".flexlayout__layout")?.querySelector(`.flexlayout__tab[data-layout-path="${path}"]`);
+    }));
+    for (const content of document.querySelectorAll(`[${closedAttribute}]`)) {
+      if (!contents.has(content)) content.removeAttribute(closedAttribute);
+    }
+    for (const content of contents) content?.setAttribute(closedAttribute, "");
+    // The saved switches decide whether to move, so a link works normally with its switch on.
+    if (!tabs.length || !preferencesLoaded) return;
+
+    // LeetCode's address follows the tab selected last, and a result is recognized by its address.
+    const result = submissionId() && document.querySelector(selectedSubmission)?.closest(tabSelector);
+    // LeetCode is still opening the submission. Selecting anything now could cancel that.
+    if (submissionId() && !document.querySelector("#submission-detail_tab")) return;
+
+    const description = document.querySelector("#description_tab")?.closest(tabSelector);
+    const neighbors = [];
+    for (const tab of tabs) {
+      const siblings = Array.from(tab.closest(".flexlayout__tabset").querySelectorAll(tabSelector))
+        .filter(sibling => getComputedStyle(sibling).display !== "none");
+      const previous = siblings.findLast(sibling => sibling.compareDocumentPosition(tab) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (siblings.length) neighbors.push(siblings.includes(description) ? description : previous ?? siblings[0]);
+    }
+    // A hidden tab alone in its pane has no neighbor and stays empty. Its address still has to go.
+    if (!description || !neighbors.length && !hiddenTabRoute()) return;
+
+    // The page may not respond yet while it loads.
+    const wait = visit.closedAt + tabRetryMs - performance.now();
+    clearTimeout(visit.closeRetry);
+    visit.closeRetry = setTimeout(refreshVisibility, wait > 0 ? wait : tabRetryMs);
+    if (wait > 0) return;
+    visit.closedAt = performance.now();
+    for (const tab of new Set([...neighbors.filter(tab => tab !== description), description, result])) {
+      if (tab) aiPanel.select(tab);
     }
   }
 
@@ -560,6 +615,7 @@
     finishStopwatchMenu();
     clearTimeout(visit.retry);
     clearTimeout(visit.stopwatchRetry);
+    clearTimeout(visit.closeRetry);
     observer.disconnect();
     if (!retainMetadata) {
       for (const element of visit.hidden.keys()) element.removeAttribute(hiddenAttribute);
@@ -567,24 +623,25 @@
     visit = undefined;
   }
 
-  function syncRoute() {
+  function syncRoute(returning = false) {
     const slug = route(location.pathname);
     document.documentElement?.toggleAttribute("data-lc-zen-problem", Boolean(slug));
-    if (slug === visit?.slug) {
-      if (!slug) forgetAttempt();
-      return;
-    }
+    if (slug === visit?.slug) return;
     const retained = slug && descriptionRoute() && visit?.hidden;
     leave(retained);
     if (!slug) {
-      forgetAttempt();
       refreshVisibility();
       return;
     }
     // A document first opened on a listing can retain its DOM during SPA entry.
     const needsTitle = previouslyVisited || slug !== initialSlug;
-    const continued = !previouslyVisited && reloaded ? storedAttempt(slug) : undefined;
-    visit = { slug, needsTitle, hidden: retained || new Map(), reset: "loading", attempt: continued ?? newAttempt(slug) };
+    const continued = returning ? storedAttempt(slug) : undefined;
+    visit = {
+      slug, needsTitle, hidden: retained || new Map(), reset: "loading",
+      // LeetCode selects Description itself when it swaps problems in place, so give it time to finish.
+      closedAt: needsTitle ? performance.now() : -Infinity,
+      attempt: continued ?? newAttempt(slug),
+    };
     updateAttempt(visit, {});
     if (visit.attempt.starterCode) finishReset(visit);
     if (visit.attempt.timer) finishTimer(visit);
@@ -596,7 +653,7 @@
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["disabled", "aria-disabled", "aria-label", "aria-hidden", "aria-expanded", "aria-controls", "class", "hidden", "href", "id", "inert", "role", "title"],
+      attributeFilter: ["disabled", "aria-disabled", "aria-label", "aria-hidden", "aria-expanded", "aria-controls", "class", "hidden", "href", "id", "inert", "role", "title", "data-layout-path"],
     });
     schedule();
   }
@@ -635,6 +692,7 @@
     // Pane contents, including every keystroke in the editor, cannot move the panel.
     if (visit && records.some(({ target }) => target.nodeType === Node.ELEMENT_NODE && !target.closest(".flexlayout__tab"))) {
       aiPanel.update(!navigationShown());
+      closeHiddenTabs(visit);
     }
     if (visit && records.some(record => visit.statementPane?.contains(record.target)
       || Array.from(record.addedNodes).some(node => node.nodeType === Node.ELEMENT_NODE
@@ -650,16 +708,20 @@
     if (visit) finishReset(visit);
   }
 
+  function solutionsShown() {
+    return preferences.showSolutions || visit?.attempt.solved === true;
+  }
+
   function navigationShown() {
     return preferences.showNavigation || visit?.attempt.solved === true;
   }
 
   function refreshVisibility() {
-    document.documentElement?.toggleAttribute("data-lc-zen-show-solutions",
-      preferences.showSolutions || visit?.attempt.solved === true);
+    document.documentElement?.toggleAttribute("data-lc-zen-show-solutions", solutionsShown());
     document.documentElement?.toggleAttribute("data-lc-zen-show-navigation", navigationShown());
     document.documentElement?.toggleAttribute("data-lc-zen-show-submissions", preferences.showSubmissions === true);
     aiPanel.update(Boolean(visit) && !navigationShown());
+    closeHiddenTabs(visit);
     if (visit && document.body && visit.slug === route(location.pathname)) hideStatementMetadata(visit);
   }
 
@@ -732,8 +794,8 @@
     finishStopwatchMenu();
     schedule();
   }, true);
-  navigation.addEventListener("currententrychange", () => {
-    syncRoute();
+  navigation.addEventListener("currententrychange", ({ navigationType }) => {
+    syncRoute(navigationType === "traverse");
     refreshVisibility();
     schedule();
   });
@@ -741,6 +803,11 @@
     for (const { name } of list.getEntries()) trackSubmission(new URL(name, location.href));
   }).observe({ type: "resource", buffered: true });
   addEventListener("pagehide", () => leave());
-  addEventListener("pageshow", syncRoute);
-  syncRoute();
+  // Chrome can keep the whole page and show it again, also after another problem was opened.
+  addEventListener("pageshow", ({ persisted }) => {
+    // The editor can still have focus from the attempt before, which is not typing in a new one.
+    if (persisted && !storedAttempt(route(location.pathname))) document.activeElement?.blur();
+    syncRoute(persisted);
+  });
+  syncRoute(returned);
 })();
