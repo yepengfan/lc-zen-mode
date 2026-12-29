@@ -790,7 +790,8 @@ async function runHost(browser, host, popupUrl) {
   await page.locator("#language").selectOption("Python3");
   await page.locator("#code").fill("my work");
   await page.evaluate(() => history.pushState(null, "", "/problems/one/solutions/?env=practice#example"));
-  await assertVisible(page, "#accepted", true);
+  // Description can stay on screen beside another tab whose address the page then has.
+  await assertVisible(page, "#accepted", false);
   await page.evaluate(() => history.replaceState(null, "", "/problems/one/description/?env=practice"));
   await assertVisible(page, "#accepted", false);
   await page.evaluate(() => window.mountStatement());
@@ -866,9 +867,11 @@ async function runHost(browser, host, popupUrl) {
   await page.goBack();
   await page.locator("#native-stopwatch").waitFor({ state: "detached" });
   await page.goForward();
-  await valueIs(page, "one: Python3 template");
-  assert.equal(await page.evaluate(() => window.opens.filter(slug => slug === "one").length), 3);
-  await timerAtLeast(page, 0);
+  await page.locator("#code").waitFor();
+  await page.waitForTimeout(800);
+  // Returning continues the attempt, so neither the code nor the clock is touched again.
+  assert.equal(await page.evaluate(() => window.opens.filter(slug => slug === "one").length), 2);
+  assert.equal(await page.evaluate(() => window.stopwatchEvents.filter(([action, slug]) => action === "start" && slug === "one").length), 2);
 
   await checkVisibilityPopup(browser, popupUrl, page, problem, host.endsWith(".cn"));
   await page.locator("#native-more").click();

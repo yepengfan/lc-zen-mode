@@ -4,7 +4,7 @@ Solve with fewer distractions, start each problem fresh, and see solutions and n
 
 [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lc-zen-mode/oeiiofdiljmlngflcnjbddkgimnpenen) · [Install locally](#install-locally)
 
-**Want to keep your drafts?** Turn off **Start with starter code** before opening a problem. A refresh keeps your code either way.
+**Want to keep your drafts?** Turn off **Start with starter code** before opening a problem. A refresh, a browser restart, or going back to the page keeps your code either way.
 
 ![Two Sum on the English leetcode.com site with a running native stopwatch, fresh C++ starter code, only the Description tab in the problem pane, and no problem navigation or AI button in the top bar](docs/images/focused-problem.png)
 
@@ -30,9 +30,10 @@ Solve with fewer distractions, start each problem fresh, and see solutions and n
 
 ## How attempts work
 
-Opening a problem starts a new attempt. **Refreshing the page continues it**: your code, the elapsed time, a paused clock, and a solved problem all stay. Going to another problem and back, or closing and reopening the tab, starts a new attempt.
+Opening a problem starts a new attempt. **Returning to the page continues it**: your code, the elapsed time, a paused clock, and a solved problem all stay. Returning means refreshing the page, restarting the browser with its tabs restored, following a link and pressing Back, or reopening the tab you closed with Chrome's **Reopen closed tab**. A duplicated tab continues the attempt too. Going to another problem and back, or opening the problem again from a list, a link, or its address, starts a new attempt.
 
 - **Solved.** An attempt is solved when a submission you make in it is accepted, or when a countdown started in it reaches zero. A countdown left running from another problem does not count. Solutions, navigation, and AI then appear without switching tabs. Opening an old accepted submission, running code, or a wrong answer does not count. If LC Zen Mode cannot tell that you solved a problem, those items stay hidden and the switches still show them.
+- **Links to hidden tabs.** While a tab is hidden, a link to it, such as a solution someone shared, shows the description instead, and so does turning its switch off while you read it. The result of a submission always stays on screen.
 - **AI panel.** While you solve, an open Leet AI panel is hidden and the other panes use its space. Your saved LeetCode layout and the chat stay as they are, and the panel returns when you solve the problem or turn on **Navigation and AI**.
 - **Timer.** **Auto-start timer** is on by default and starts LeetCode's native stopwatch from zero. To count down instead, choose **Countdown** and enter 1 to 600 minutes. Turn auto-start off to operate the timer yourself. Changing these settings leaves the current clock as it is, and so does switching tabs or languages within a problem.
 - **Starter code.** **Start with starter code** is on by default. A new attempt uses LeetCode's reset control to restore the selected language's starter code. If you interact with the editor before the reset runs, that attempt keeps your code. Turn the switch off to keep whatever code LeetCode loads, including saved drafts. Submission history stays as it is.
@@ -61,7 +62,9 @@ The popup tests run `popup.html` on its own against in-memory storage with a con
 
 The browser tests cover starting the built-in stopwatch and a custom countdown, default and saved auto-start settings, manual timing with auto-start disabled, and preserving the current clock when settings change. They also check that Reset updates open problem pages and keeps the timer mode and duration, and they exercise independent tab visibility with Run and Submit available, native supplemental controls, starter-code defaults and persistence, next-visit behavior, draft preservation, editor input protection, delayed rendering, and browser history navigation.
 
-The attempt tests cover refreshing and new attempts, paused and finished clocks, a refresh before setup completes, accepted, wrong, and old submissions, Run and Submit, a countdown reaching zero, the navigation and AI switch, and hiding an open AI panel in different layouts. The mock pages stand in for a signed-in account, so check accepted submissions and saved drafts on LeetCode itself after LeetCode changes its pages.
+The attempt tests cover refreshing and new attempts, paused and finished clocks, a refresh before setup completes, accepted, wrong, and old submissions, Run and Submit, a countdown reaching zero, the navigation and AI switch, study plans, links to hidden tabs, results that stay on screen, and hiding an open AI panel in different layouts. The mock pages stand in for a signed-in account, so check accepted submissions and saved drafts on LeetCode itself after LeetCode changes its pages.
+
+The return tests cover Back from another site and from the problem list, pages Chrome keeps in its back/forward cache, a duplicated tab, and a browser restart. They serve the mock pages from a local server and need `openssl` for its temporary certificate.
 
 </details>
 

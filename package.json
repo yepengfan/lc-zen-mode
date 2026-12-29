@@ -3,8 +3,8 @@
   "version": "0.2.1",
   "private": true,
   "scripts": {
-    "check": "node --check ai-panel.js && node --check practice.js && node --check popup.js && node --check test/harness.cjs && node --check test/attempt-page.cjs && node --check test/attempt.cjs && node --check test/browser.cjs && node --check test/popup.cjs && node test/manifest.cjs",
-    "test": "node test/popup.cjs && node test/browser.cjs && node test/attempt.cjs"
+    "check": "node --check ai-panel.js && node --check practice.js && node --check popup.js && node --check test/harness.cjs && node --check test/attempt-page.cjs && node --check test/attempt.cjs && node --check test/browser.cjs && node --check test/popup.cjs && node --check test/return.cjs && node test/manifest.cjs",
+    "test": "node test/popup.cjs && node test/browser.cjs && node test/attempt.cjs && node test/return.cjs"
   },
   "devDependencies": {
     "playwright": "1.65.2"
