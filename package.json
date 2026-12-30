@@ -1,10 +1,10 @@
 {
   "name": "lc-zen-mode",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "scripts": {
-    "check": "node --check ai-panel.js && node --check practice.js && node --check popup.js && node --check test/harness.cjs && node --check test/attempt-page.cjs && node --check test/attempt.cjs && node --check test/browser.cjs && node --check test/popup.cjs && node --check test/return.cjs && node test/manifest.cjs",
-    "test": "node test/popup.cjs && node test/browser.cjs && node test/attempt.cjs && node test/return.cjs"
+    "check": "node --check ai-panel.js && node --check practice.js && node --check popup.js && node --check test/harness.cjs && node --check test/attempt-page.cjs && node --check test/attempt.cjs && node --check test/browser.cjs && node --check test/popup.cjs && node --check test/return.cjs && node --check test/tabs.cjs && node test/manifest.cjs",
+    "test": "node test/popup.cjs && node test/browser.cjs && node test/attempt.cjs && node test/return.cjs && node test/tabs.cjs"
   },
   "devDependencies": {
     "playwright": "1.65.2"

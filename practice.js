@@ -43,12 +43,14 @@
   const submissionsTab = "#submissions_tab";
   const closedAttribute = "data-lc-zen-closed";
   const attemptKey = "lc-zen-attempt";
+  const clockKey = "lc-zen-clock";
   const aiPanel = globalThis.lcZenAiPanel;
   const settleMs = 300;
   const confirmationMs = 2000;
   const timerSetupMs = 5000;
   const noticeCloseMs = 600;
   const tabRetryMs = 500;
+  const lingeringMs = 1000;
   const initialSlug = route(location.pathname);
   const defaults = {
     showDifficulty: false, showAcceptedCount: false, showAcceptanceRate: false, showSupplement: false,
@@ -268,7 +270,7 @@
   // The attempt lives in this tab's session storage so that returning to the page continues it. Leaving
   // for anything but another problem keeps the note, and only returning reads it.
   function newAttempt(slug) {
-    return { slug, starterCode: false, timer: false, counting: false, solved: false, submitted: false, submissions: [] };
+    return { slug, id: crypto.randomUUID(), starterCode: false, timer: false, solved: false, submitted: false, submissions: [] };
   }
 
   function storedAttempt(slug) {
@@ -289,9 +291,105 @@
     }
   }
 
+  // LeetCode saves one clock for all tabs and problems, so the attempt that started it last is saved next to it.
+  function claimClock(visit) {
+    try {
+      localStorage.setItem(clockKey, visit.attempt.id);
+    } catch {
+      // Without the record a countdown unlocks nothing.
+    }
+  }
+
+  function ownsClock(visit) {
+    try {
+      return localStorage.getItem(clockKey) === visit.attempt.id;
+    } catch {
+      return false;
+    }
+  }
+
+  // An open tab holds a lock named after its problem and unfinished attempt. Chrome releases the lock when
+  // the tab closes, crashes, or is unloaded, so no attempt can be left behind.
+  function holdAttempt(visit, prefix) {
+    const { signal } = visit.presence;
+    return new Promise((held, failed) => {
+      navigator.locks.request(prefix + visit.attempt.id, { mode: "shared", signal }, () => {
+        held();
+        return new Promise(release => {
+          if (signal.aborted) release();
+          else signal.addEventListener("abort", release);
+        });
+      }).catch(failed);
+    });
+  }
+
+  // A page that was just left or closed can hold its lock for a moment longer. Another open tab keeps it.
+  // Waiting too briefly only continues an old attempt. Waiting long would mistake a tab closed meanwhile
+  // for one already gone, and replace its code.
+  function keepsLock(name) {
+    return navigator.locks.request(name, { signal: AbortSignal.timeout(lingeringMs) }, () => false).catch(() => true);
+  }
+
+  // One tab at a time decides whether it starts an attempt or joins the one another tab is working on.
+  async function joinOrStart(visit, prefix) {
+    const { signal } = visit.presence;
+    await navigator.locks.request(prefix, { signal }, async () => {
+      const { held } = await navigator.locks.query();
+      const own = held.find(({ name }) => name === prefix).clientId;
+      for (const { name, clientId } of held) {
+        if (clientId === own || !name.startsWith(prefix) || name === prefix || !await keepsLock(name)) continue;
+        if (signal.aborted) return;
+        updateAttempt(visit, { id: name.slice(prefix.length) });
+        finishReset(visit);
+        finishTimer(visit);
+        break;
+      }
+      if (!signal.aborted) await holdAttempt(visit, prefix);
+    });
+  }
+
+  async function enterAttempt(visit) {
+    const { attempt } = visit;
+    const prefix = `lc-zen-attempt/${visit.slug}/`;
+    const presence = visit.presence = new AbortController();
+    try {
+      if (attempt.solved) return;
+      if (attempt.starterCode && attempt.timer) await holdAttempt(visit, prefix);
+      else await joinOrStart(visit, prefix);
+    } catch {
+      // Without locks the tab works on its own.
+    } finally {
+      if (!presence.signal.aborted) {
+        visit.entered = true;
+        startSetup(visit);
+      }
+    }
+  }
+
+  function leaveAttempt(visit) {
+    visit.presence?.abort();
+    visit.presence = undefined;
+    visit.entered = false;
+  }
+
+  // A tab opened in the background does nothing until it is shown, and until its starter code is in place
+  // it must not hold up another tab, or later replace what was typed there.
+  function updatePresence(visit) {
+    if (!document.hidden) {
+      if (!visit.presence) enterAttempt(visit);
+    } else if (!visit.presence) {
+      if (visit.attempt.starterCode) enterAttempt(visit);
+    } else if (!visit.attempt.starterCode && visit.reset !== "confirming" && !stopwatchMenu) {
+      leaveAttempt(visit);
+      visit.reset = "loading";
+      visit.timer = undefined;
+    }
+  }
+
   function solve(visit) {
     const returning = Array.from(document.querySelectorAll(returningItems)).filter(element => !visible(element));
     updateAttempt(visit, { solved: true });
+    leaveAttempt(visit);
     refreshVisibility();
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     for (const element of returning) {
@@ -329,23 +427,22 @@
     return Array.from(document.querySelectorAll(dialogSelector)).some(dialog => dialog !== notice && visible(dialog));
   }
 
-  // LeetCode shares one clock between problems, so a countdown from an earlier one can still run or
-  // read zero here. Only a clock this attempt has seen unused and then in use can finish it.
+  // The clock on screen can belong to an earlier problem or to another tab, so only the attempt that
+  // started it is finished by it.
   function updateCountdown(visit) {
     if (visit.attempt.solved) return;
     const root = visit.stopwatchRoot?.isConnected ? visit.stopwatchRoot : findStopwatch();
     if (!root) return;
     // Until then, the setup uses this to notice a clock that has just mounted.
     if (visit.stopwatchFinished) visit.stopwatchRoot = root;
-    if (countdownFinished(root)) {
-      if (visit.attempt.counting) solve(visit);
-      return;
-    }
-    if (visit.attempt.counting) return;
-    const readout = root.querySelector(stopwatchReadout);
-    if (!readout) return;
-    if (unusedLabel.test(readout.getAttribute("aria-label"))) visit.clockUnused = true;
-    else if (visit.clockUnused && visit.attempt.timer) updateAttempt(visit, { counting: true });
+    if (countdownFinished(root) && ownsClock(visit)) solve(visit);
+  }
+
+  // An unused clock starts from its readout or from the button in its menu.
+  function startsClock(target, root, dialog) {
+    if (root?.contains(target)) return unusedLabel.test(target.closest(stopwatchReadout)?.getAttribute("aria-label"));
+    const button = dialog?.contains(target) && target.closest("button");
+    return Boolean(button) && [stopwatchMode, countdownMode].some(({ start }) => start.test(text(button)));
   }
 
   // Submit posts to the problem and then polls the new submission's id. Run does neither.
@@ -553,6 +650,7 @@
     visit.stopwatchRoot = stopwatchMenu.root;
     finishTimer(visit);
     finishStopwatchMenu();
+    claimClock(visit);
     clickInAutomaticOverlay(dialog, start);
   }
 
@@ -612,6 +710,7 @@
 
   function leave(retainMetadata = false) {
     if (!visit) return;
+    leaveAttempt(visit);
     finishStopwatchMenu();
     clearTimeout(visit.retry);
     clearTimeout(visit.stopwatchRetry);
@@ -645,7 +744,7 @@
     updateAttempt(visit, {});
     if (visit.attempt.starterCode) finishReset(visit);
     if (visit.attempt.timer) finishTimer(visit);
-    if (preferencesLoaded) startSetup(visit);
+    updatePresence(visit);
     previouslyVisited = true;
     refreshVisibility();
     observer.observe(document, {
@@ -745,6 +844,7 @@
 
   // Settings that are off when an attempt starts leave nothing to set up, now or after a refresh.
   function startSetup(visit) {
+    if (!preferencesLoaded || !visit.entered) return;
     visit.timer = timerPreferences;
     if (!visit.timer.autoStart) finishTimer(visit);
     // Input can finish the reset while storage is loading. Preserve that decision.
@@ -787,9 +887,10 @@
   document.addEventListener("click", event => {
     if (!event.isTrusted || !visit) return;
     const root = findStopwatch();
+    const dialog = document.getElementById(root?.getAttribute("aria-controls"));
+    if (startsClock(event.target, root, dialog)) claimClock(visit);
     if (!root?.contains(event.target) && !nativeStopwatchDialog()?.contains(event.target)) return;
-    const id = root?.getAttribute("aria-controls");
-    if (id) document.getElementById(id)?.removeAttribute(automaticOverlay);
+    dialog?.removeAttribute(automaticOverlay);
     finishTimer(visit);
     finishStopwatchMenu();
     schedule();
@@ -802,6 +903,9 @@
   new PerformanceObserver(list => {
     for (const { name } of list.getEntries()) trackSubmission(new URL(name, location.href));
   }).observe({ type: "resource", buffered: true });
+  document.addEventListener("visibilitychange", () => {
+    if (visit) updatePresence(visit);
+  });
   addEventListener("pagehide", () => leave());
   // Chrome can keep the whole page and show it again, also after another problem was opened.
   addEventListener("pageshow", ({ persisted }) => {

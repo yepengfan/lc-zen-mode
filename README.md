@@ -30,9 +30,13 @@ Solve with fewer distractions, start each problem fresh, and see solutions and n
 
 ## How attempts work
 
-Opening a problem starts a new attempt. **Returning to the page continues it**: your code, the elapsed time, a paused clock, and a solved problem all stay. Returning means refreshing the page, restarting the browser with its tabs restored, following a link and pressing Back, or reopening the tab you closed with Chrome's **Reopen closed tab**. A duplicated tab continues the attempt too. Going to another problem and back, or opening the problem again from a list, a link, or its address, starts a new attempt.
+Opening a problem starts a new attempt. **Returning to the page continues it**: your code, the elapsed time, a paused clock, and a solved problem all stay. Returning means refreshing the page, restarting the browser with its tabs restored, following a link and pressing Back, or reopening the tab you closed with Chrome's **Reopen closed tab**. A duplicated tab continues the attempt too. Going to another problem and back, or opening the problem again from a list, a link, or its address, starts a new attempt, unless another tab still has the problem open and unsolved.
 
-- **Solved.** An attempt is solved when a submission you make in it is accepted, or when a countdown started in it reaches zero. A countdown left running from another problem does not count. Solutions, navigation, and AI then appear without switching tabs. Opening an old accepted submission, running code, or a wrong answer does not count. If LC Zen Mode cannot tell that you solved a problem, those items stay hidden and the switches still show them.
+**With several tabs open**, opening a problem again joins the attempt of the other tab: neither the code nor the clock starts over, and both tabs keep the code. Once no other tab has it open and unsolved, opening it starts a new attempt. A tab that crashed, or that Chrome unloaded to save memory, does not count as open.
+
+LeetCode has one clock for all tabs, and **the most recently opened problem uses it**. Opening another problem starts the clock over for that one. The earlier problem keeps its code and stays unsolved, and its tab shows the clock of the later one. Going back to it or refreshing it does not take the clock back, so from then on only an accepted submission solves it, unless you start the timer there again yourself. A tab opened in the background starts its attempt when you first look at it.
+
+- **Solved.** An attempt is solved when a submission you make in it is accepted, or when a countdown started in it reaches zero. A countdown started by another problem, in this tab or another one, does not count. Solutions, navigation, and AI then appear without switching tabs. Opening an old accepted submission, running code, or a wrong answer does not count. If LC Zen Mode cannot tell that you solved a problem, those items stay hidden and the switches still show them.
 - **Links to hidden tabs.** While a tab is hidden, a link to it, such as a solution someone shared, shows the description instead, and so does turning its switch off while you read it. The result of a submission always stays on screen.
 - **AI panel.** While you solve, an open Leet AI panel is hidden and the other panes use its space. Your saved LeetCode layout and the chat stay as they are, and the panel returns when you solve the problem or turn on **Navigation and AI**.
 - **Timer.** **Auto-start timer** is on by default and starts LeetCode's native stopwatch from zero. To count down instead, choose **Countdown** and enter 1 to 600 minutes. Turn auto-start off to operate the timer yourself. Changing these settings leaves the current clock as it is, and so does switching tabs or languages within a problem.
@@ -64,7 +68,9 @@ The browser tests cover starting the built-in stopwatch and a custom countdown, 
 
 The attempt tests cover refreshing and new attempts, paused and finished clocks, a refresh before setup completes, accepted, wrong, and old submissions, Run and Submit, a countdown reaching zero, the navigation and AI switch, study plans, links to hidden tabs, results that stay on screen, and hiding an open AI panel in different layouts. The mock pages stand in for a signed-in account, so check accepted submissions and saved drafts on LeetCode itself after LeetCode changes its pages.
 
-The return tests cover Back from another site and from the problem list, pages Chrome keeps in its back/forward cache, a duplicated tab, and a browser restart. They serve the mock pages from a local server and need `openssl` for its temporary certificate.
+The return tests cover Back from another site and from the problem list, pages Chrome keeps in its back/forward cache, a duplicated tab, and a browser restart. The restart restores several problem tabs. They serve the mock pages from a local server and need `openssl` for its temporary certificate.
+
+The tab tests cover a second tab on the same problem, tabs opened at the same moment or in the background, tabs that were closed, crashed, put to sleep, or unloaded, and which tab a countdown unlocks. They start Chrome so that only the front tab of a window counts as visible, as in normal use.
 
 </details>
 

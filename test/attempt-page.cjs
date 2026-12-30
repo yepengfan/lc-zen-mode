@@ -29,10 +29,15 @@ function start(labels, chinese) {
   window.events = [];
   const log = (...event) => window.events.push(event);
 
-  // Clock: saved by the page itself, paused while the page is unloaded, shared by every problem.
+  // Clock: saved by the page itself, paused while no page is loaded, shared by every problem and, right away, by every tab.
   let clock = JSON.parse(localStorage.getItem("clock") ?? "null") ?? { mode: "stopwatch", minutes: 1, elapsed: 0, status: "idle" };
+  const now = () => Math.floor(Date.now() / 1000);
   const limit = () => clock.minutes * 60;
-  const finished = () => clock.mode === "timer" && clock.status !== "idle" && clock.elapsed >= limit();
+  // A running clock saves the time it would have started at without pauses.
+  const elapsed = () => clock.status === "running" && clock.since ? now() - clock.since : clock.elapsed;
+  const finished = () => clock.mode === "timer" && clock.status !== "idle" && elapsed() >= limit();
+  const change = status => { clock = { ...clock, elapsed: elapsed(), since: undefined, status }; };
+  const resume = () => { if (clock.status === "running" && !clock.since) { clock.since = now() - clock.elapsed; saveClock(); } };
   const saveClock = () => localStorage.setItem("clock", JSON.stringify(clock));
   let dialog;
   let noticeUntil = 0;
@@ -67,7 +72,7 @@ function start(labels, chinese) {
       select(mode);
       button.onclick = () => {
         if (clock.status !== "idle") return;
-        clock = { mode, minutes: Number(fields[0].value) * 60 + Number(fields[1].value), elapsed: 0, status: "running" };
+        clock = { mode, minutes: Number(fields[0].value) * 60 + Number(fields[1].value), elapsed: 0, since: now(), status: "running" };
         log("start", mode, clock.minutes, slug());
         saveClock();
         closeDialog();
@@ -77,20 +82,27 @@ function start(labels, chinese) {
     document.body.append(dialog);
   }
   function drawClock() {
-    const seconds = clock.mode === "timer" ? Math.max(0, limit() - clock.elapsed) : clock.elapsed;
+    const seconds = clock.mode === "timer" ? Math.max(0, limit() - elapsed()) : elapsed();
     const readout = document.querySelector("#readout");
     if (!readout) return;
     readout.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(pad).join(":");
     readout.setAttribute("aria-label", finished() ? labels.reset
       : { running: labels.pause, paused: labels.resume, idle: labels.start }[clock.status]);
   }
-  setInterval(() => {
-    if (clock.status !== "running" || finished()) return;
-    clock.elapsed += 1;
-    saveClock();
+  let wasFinished = finished();
+  function tick() {
     drawClock();
-    if (finished()) openDialog(true);
-  }, 1000);
+    if (finished() && !wasFinished) openDialog(true);
+    wasFinished = finished();
+  }
+  resume();
+  setInterval(tick, 250);
+  addEventListener("storage", ({ key, newValue }) => {
+    if (key !== "clock" || !newValue) return;
+    clock = JSON.parse(newValue);
+    resume();
+    tick();
+  });
   function mountClock() {
     const root = document.createElement("div");
     root.id = "clock";
@@ -100,13 +112,15 @@ function start(labels, chinese) {
       + `<button id="clock-more" aria-label="${labels.more}"><svg class="fa-ellipsis-vertical"></svg></button>`;
     root.querySelector("#readout").onclick = () => {
       if (finished()) return;
-      clock.status = clock.status === "running" ? "paused" : "running";
+      if (clock.status === "idle") log("start", clock.mode, clock.minutes, slug());
+      change(clock.status === "running" ? "paused" : "running");
+      resume();
       saveClock();
       drawClock();
     };
     root.querySelector("#clock-reset").onclick = () => {
       log("clock-reset", slug());
-      clock = { ...clock, elapsed: 0, status: "idle" };
+      clock = { ...clock, elapsed: 0, since: undefined, status: "idle" };
       saveClock();
       closeDialog();
       drawClock();
@@ -123,7 +137,11 @@ function start(labels, chinese) {
   ] };
   const model = JSON.parse(localStorage.getItem("layout") ?? "null") ?? defaultLayout;
   const saveLayout = () => localStorage.setItem("layout", JSON.stringify(model));
-  window.onbeforeunload = () => { saveLayout(); };
+  window.onbeforeunload = () => {
+    saveLayout();
+    // Another tab carries the clock on. Without one it waits for the next page.
+    if (clock.status === "running" && !finished()) { change("running"); saveClock(); }
+  };
   const contents = {};
   let layout;
   const tabsets = (node = model) => node.tabs ? [node] : node.children.flatMap(tabsets);
@@ -262,7 +280,7 @@ function start(labels, chinese) {
       await wait(100);
     }
     showSubmission(id, verdict);
-    if (verdict === "accepted" && clock.status === "running") { clock.status = "paused"; saveClock(); drawClock(); }
+    if (verdict === "accepted" && clock.status === "running") { change("paused"); saveClock(); drawClock(); }
   };
   window.run = async () => {
     await fetch(`/problems/${slug()}/interpret_solution/`, { method: "POST", body: "{}" });

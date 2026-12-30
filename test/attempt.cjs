@@ -1,7 +1,7 @@
 // Attempts end to end: what a refresh continues, what unlocks solutions, navigation, and AI, and the AI panel's space.
 const assert = require("node:assert/strict");
 const { problemPage } = require("./attempt-page.cjs");
-const { withExtension } = require("./harness.cjs");
+const { lockReleased, withExtension } = require("./harness.cjs");
 
 const settled = 800; // Longer than every delay in the content scripts, for checks that nothing happens.
 const buttonOf = name => `.flexlayout__tab_button:has(#${name}_tab)`;
@@ -75,7 +75,7 @@ async function runHost(browser, host, popupUrl) {
     await page.addInitScript(() => {
       if (localStorage.getItem("fixture.skip") !== "1") return;
       localStorage.removeItem("fixture.skip");
-      localStorage.setItem("clock", JSON.stringify({ ...JSON.parse(localStorage.getItem("clock")), elapsed: 58 }));
+      localStorage.setItem("clock", JSON.stringify({ ...JSON.parse(localStorage.getItem("clock")), since: undefined, elapsed: 58 }));
     });
     await page.evaluate(() => localStorage.setItem("fixture.skip", "1"));
     await page.reload();
@@ -129,7 +129,10 @@ async function runHost(browser, host, popupUrl) {
       // The same address in a new tab.
       await code(page).fill("my work");
       await page.close();
-      const reopened = await open("one");
+      const reopened = await browser.newPage();
+      await reopened.goto(origin + "/problemset/");
+      await lockReleased(reopened, "one");
+      await reopened.goto(url("one"));
       await started(reopened, "one");
       await reopened.close();
     },
