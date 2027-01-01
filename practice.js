@@ -326,8 +326,9 @@
   // A page that was just left or closed can hold its lock for a moment longer. Another open tab keeps it.
   // Waiting too briefly only continues an old attempt. Waiting long would mistake a tab closed meanwhile
   // for one already gone, and replace its code.
-  function keepsLock(name) {
-    return navigator.locks.request(name, { signal: AbortSignal.timeout(lingeringMs) }, () => false).catch(() => true);
+  function keepsLock(name, left) {
+    const signal = AbortSignal.any([left, AbortSignal.timeout(lingeringMs)]);
+    return navigator.locks.request(name, { signal }, () => false).catch(() => true);
   }
 
   // One tab at a time decides whether it starts an attempt or joins the one another tab is working on.
@@ -337,7 +338,7 @@
       const { held } = await navigator.locks.query();
       const own = held.find(({ name }) => name === prefix).clientId;
       for (const { name, clientId } of held) {
-        if (clientId === own || !name.startsWith(prefix) || name === prefix || !await keepsLock(name)) continue;
+        if (clientId === own || !name.startsWith(prefix) || name === prefix || !await keepsLock(name, signal)) continue;
         if (signal.aborted) return;
         updateAttempt(visit, { id: name.slice(prefix.length) });
         finishReset(visit);
@@ -612,6 +613,14 @@
     stopwatchMenu = undefined;
   }
 
+  // LeetCode can show the problem for a while after its address is gone. Keep the menu hidden while it closes.
+  function closeStopwatchMenu() {
+    const dialog = nativeStopwatchDialog();
+    const more = stopwatchMenu?.root.querySelector(stopwatchMore);
+    finishStopwatchMenu();
+    if (dialog && more) clickInAutomaticOverlay(dialog, more);
+  }
+
   function setTimerInput(input, value) {
     if (input.value === value) return;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
@@ -711,7 +720,7 @@
   function leave(retainMetadata = false) {
     if (!visit) return;
     leaveAttempt(visit);
-    finishStopwatchMenu();
+    closeStopwatchMenu();
     clearTimeout(visit.retry);
     clearTimeout(visit.stopwatchRetry);
     clearTimeout(visit.closeRetry);
@@ -722,6 +731,8 @@
     visit = undefined;
   }
 
+  // Only a problem's own address starts a visit, and without one the page stays untouched. Contests have
+  // addresses of their own, /contest/..., also for their problems: /contest/<contest>/problems/<problem>/.
   function syncRoute(returning = false) {
     const slug = route(location.pathname);
     document.documentElement?.toggleAttribute("data-lc-zen-problem", Boolean(slug));
@@ -816,9 +827,9 @@
   }
 
   function refreshVisibility() {
-    document.documentElement?.toggleAttribute("data-lc-zen-show-solutions", solutionsShown());
-    document.documentElement?.toggleAttribute("data-lc-zen-show-navigation", navigationShown());
-    document.documentElement?.toggleAttribute("data-lc-zen-show-submissions", preferences.showSubmissions === true);
+    for (const [name, shown] of [["solutions", solutionsShown()], ["navigation", navigationShown()], ["submissions", preferences.showSubmissions]]) {
+      document.documentElement?.toggleAttribute("data-lc-zen-show-" + name, Boolean(visit) && shown);
+    }
     aiPanel.update(Boolean(visit) && !navigationShown());
     closeHiddenTabs(visit);
     if (visit && document.body && visit.slug === route(location.pathname)) hideStatementMetadata(visit);
@@ -910,7 +921,8 @@
   // Chrome can keep the whole page and show it again, also after another problem was opened.
   addEventListener("pageshow", ({ persisted }) => {
     // The editor can still have focus from the attempt before, which is not typing in a new one.
-    if (persisted && !storedAttempt(route(location.pathname))) document.activeElement?.blur();
+    const slug = route(location.pathname);
+    if (persisted && slug && !storedAttempt(slug)) document.activeElement?.blur();
     syncRoute(persisted);
   });
   syncRoute(returned);

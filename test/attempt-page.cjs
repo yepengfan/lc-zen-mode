@@ -1,17 +1,19 @@
-// A stand-in for LeetCode's problem page. It keeps what a refresh, a submission, and the top bar
+// A stand-in for LeetCode's problem and contest pages. It keeps what a refresh, a submission, and the top bar
 // depend on: the draft and clock LeetCode saves, its submission requests, and its FlexLayout panes.
 function problemPage(chinese) {
   const labels = chinese ? {
     title: "示例题目", solutions: "题解", submissions: "提交记录", ask: "问下 Leet", resetCode: "重置代码",
-    message: "您将放弃所有更改并初始化代码", cancel: "取消", confirm: "确认", accepted: "通过", wrong: "解答错误",
+    easy: "简单", message: "您将放弃所有更改并初始化代码", cancel: "取消", confirm: "确认", accepted: "通过", wrong: "解答错误",
     stopwatch: "计时", timer: "倒计时", more: "更多操作", reset: "重置", start: "开始", pause: "暂停", resume: "继续",
     startStopwatch: "开始计时", plan: "面试经典 150 题", startTimer: "开始倒计时", endTimer: "重置倒计时", close: "关闭",
+    contest: "第 480 场周赛", rank: "排名", virtual: "虚拟竞赛",
   } : {
     title: "Example problem", solutions: "Solutions", submissions: "Submissions", ask: "Ask Leet",
-    resetCode: "Reset to default code definition", message: "Your current code will be discarded and reset to the default code!",
+    easy: "Easy", resetCode: "Reset to default code definition", message: "Your current code will be discarded and reset to the default code!",
     cancel: "Cancel", confirm: "Confirm", accepted: "Accepted", wrong: "Wrong Answer",
     stopwatch: "Stopwatch", timer: "Timer", more: "More actions", reset: "Reset", start: "Start", pause: "Pause", resume: "Resume",
     startStopwatch: "Start Stopwatch", plan: "Top Interview 150", startTimer: "Start Timer", endTimer: "Reset Timer", close: "Close",
+    contest: "Weekly Contest 480", rank: "Ranking", virtual: "Virtual",
   };
   return `<!doctype html><meta charset="utf-8"><title>Attempt fixture</title><style>
       body { margin: 0; } nav { display: flex; height: 48px; } nav ul { display: flex; margin: 0; padding: 0; } nav svg { width: 12px; height: 12px; }
@@ -23,7 +25,10 @@ function problemPage(chinese) {
 
 function start(labels, chinese) {
   const app = document.querySelector("#app");
-  const slug = () => location.pathname.split("/")[2];
+  // A contest problem has an address of its own: /contest/<contest>/problems/<problem>/.
+  const contest = () => /^\/contest(?:\/|$)/.test(location.pathname);
+  const slug = () => /^(?:\/contest\/[^/]+)?\/problems\/([^/]+)/.exec(location.pathname)?.[1];
+  const base = () => location.pathname.slice(0, location.pathname.indexOf("/problems/")) + `/problems/${slug()}/`;
   const pad = value => String(value).padStart(2, "0");
   const option = name => localStorage.getItem("fixture." + name);
   window.events = [];
@@ -92,7 +97,7 @@ function start(labels, chinese) {
   let wasFinished = finished();
   function tick() {
     drawClock();
-    if (finished() && !wasFinished) openDialog(true);
+    if (finished() && !wasFinished && !contest()) openDialog(true);
     wasFinished = finished();
   }
   resume();
@@ -135,10 +140,14 @@ function start(labels, chinese) {
     { weight: 50, tabs: ["description", ...(chinese ? [] : ["editorial"]), "solutions", "submissions"], selected: 0 },
     { weight: 50, children: [{ weight: 70, tabs: ["code"], selected: 0 }, { weight: 30, tabs: ["testcase", "result"], selected: 0 }] },
   ] };
-  const model = JSON.parse(localStorage.getItem("layout") ?? "null") ?? defaultLayout;
-  const saveLayout = () => localStorage.setItem("layout", JSON.stringify(model));
+  // Contest problems have no solutions, and a saved layout of their own.
+  const contestLayout = { children: [{ weight: 50, tabs: ["description", "submissions"], selected: 0 }, defaultLayout.children[1]] };
+  const layoutKey = () => contest() ? "contest-layout" : "layout";
+  const loadLayout = () => JSON.parse(localStorage.getItem(layoutKey()) ?? "null") ?? structuredClone(contest() ? contestLayout : defaultLayout);
+  let model = loadLayout();
+  const saveLayout = () => localStorage.setItem(layoutKey(), JSON.stringify(model));
   window.onbeforeunload = () => {
-    saveLayout();
+    if (slug()) saveLayout();
     // Another tab carries the clock on. Without one it waits for the next page.
     if (clock.status === "running" && !finished()) { change("running"); saveClock(); }
   };
@@ -243,7 +252,7 @@ function start(labels, chinese) {
       description: "description/", editorial: "editorial/", solutions: post ? `solutions/${post}/a-post/` : "solutions/",
       submissions: "submissions/", "submission-detail": `submissions/${submission}/`, "solution-post": `solutions/${post}/a-post/`,
     }[tab];
-    if (path) history.replaceState(null, "", `/problems/${slug()}/${path}`);
+    if (path) history.replaceState(null, "", base() + path);
   }
   // LeetCode opens another tab right after the selected one of the pane it chose.
   function openTab(name, beside) {
@@ -272,7 +281,7 @@ function start(labels, chinese) {
     showSubmission(id, verdict);
   };
   window.submit = async (id, verdict) => {
-    await fetch(`/problems/${slug()}/submit/`, { method: "POST", body: "{}" });
+    await fetch(`${base()}submit/`, { method: "POST", body: "{}" });
     showSubmission(id);
     localStorage.setItem("fixture.judged", JSON.stringify({ id, verdict }));
     for (let poll = 0; poll < 3; poll += 1) {
@@ -313,14 +322,15 @@ function start(labels, chinese) {
       };
       panel.querySelector("#toolbar").append(button);
     };
-    setTimeout(() => { mountReset(); mountClock(); }, Number(option("setupDelay") ?? 0));
+    // The top bar of a contest problem has no clock.
+    setTimeout(() => { mountReset(); if (!contest()) mountClock(); }, Number(option("setupDelay") ?? 0));
   }
 
   // Any other address than Description's selects its tab over the saved layout, and results and single posts open again.
   function openAddress() {
     closeTab("submission-detail");
     closeTab("solution-post");
-    const [, , , tab, id] = location.pathname.split("/");
+    const [tab, id] = location.pathname.slice(base().length).split("/");
     if (tab === "solutions" && id) {
       post = id;
       contents.solutions.textContent = "post " + id;
@@ -347,11 +357,28 @@ function start(labels, chinese) {
     drawLayout();
   }
 
+  // The contest list, a contest, and its ranking.
+  function mountContestPage() {
+    const [, , name, page] = location.pathname.split("/");
+    app.innerHTML = `<nav><ul><a href="/">Logo</a><li><a href="/problemset/">Problems</a></li><li><a href="/contest/">Contest</a></li></ul></nav><h1>${labels.contest}</h1>`
+      + (!name ? `<a href="/contest/weekly-contest-480/">${labels.contest}</a><input id="search">`
+        : page === "ranking" ? `<table><tr><th>${labels.rank}</th></tr><tr><td>1</td><td>${labels.accepted} 4/4</td></tr></table>`
+          : `<button>${labels.virtual}</button><div data-e2e-locator="contest-question-item"><span>${labels.title}</span><span>3</span></div>`);
+  }
+
   function mount() {
     // The notice at zero stays open when the page swaps the problem underneath.
-    if (!dialog?.dataset.notice) closeDialog();
+    if (!dialog?.dataset.notice || contest()) closeDialog();
     document.querySelector("#clock")?.remove();
-    app.innerHTML = `<nav><ul><a href="/">Logo</a><li id="logo-divider"><i style="display:block;width:1px;height:16px"></i></li></ul>`
+    if (contest()) document.querySelector("[role='alertdialog']")?.remove();
+    if (!slug()) {
+      mountContestPage();
+      return;
+    }
+    model = loadLayout();
+    app.innerHTML = contest() ? `<nav><ul><a href="/">Logo</a><li><i style="display:block;width:1px;height:16px"></i></li><li><a href="${base().replace(/problems.*/, "")}">${labels.contest}</a></li></ul>`
+      + `<div data-e2e-locator="nav-prev">&lt;</div><div data-e2e-locator="nav-next">&gt;</div><div id="ide-top-btns"><button id="run">Run</button><button id="submit">Submit</button></div></nav><div id="qd-content"><div class="flexlayout__layout"></div></div>`
+      : `<nav><ul><a href="/">Logo</a><li id="logo-divider"><i style="display:block;width:1px;height:16px"></i></li></ul>`
       // A study plan shows its picture and name where the problem list has an icon.
       + `<div id="problem-nav" style="display:flex">` + (new URLSearchParams(location.search).get("envType") === "study-plan-v2"
         ? `<div id="plan" role="button"><img alt="" width="12" height="12">${labels.plan}</div>`
@@ -365,9 +392,11 @@ function start(labels, chinese) {
       contents[name].id = name === "code" ? "editor" : name + "-content";
       contents[name].textContent = name;
     }
-    contents.description.innerHTML = `<a href="/problems/${slug()}/">1. ${labels.title}</a><div data-track-load="description_content">Statement</div>`;
+    contents.description.innerHTML = contest()
+      ? `<a href="${base()}">Q1. ${labels.title}</a><div class="flex gap-1"><div class="text-difficulty-easy">${labels.easy}</div><div>3</div></div><div><div data-track-load="description_content">Statement</div></div>`
+      : `<a href="/problems/${slug()}/">1. ${labels.title}</a><div data-track-load="description_content">Statement</div>`;
     contents["ai-agent"].innerHTML = '<textarea id="chat"></textarea>';
-    document.querySelector("#ask").onclick = () => {
+    if (!contest()) document.querySelector("#ask").onclick = () => {
       if (!tabsets().some(({ tabs }) => tabs.includes("ai-agent"))) {
         model.children.push({ weight: 50, tabs: ["ai-agent"], selected: 0 });
         saveLayout();
@@ -385,12 +414,19 @@ function start(labels, chinese) {
     drawLayout();
   };
   window.enter = next => {
-    window.closeSubmission();
+    if (slug()) window.closeSubmission();
     history.pushState(null, "", `/problems/${next}/description/`);
     mount();
   };
-  addEventListener("popstate", () => { if (slug()) mount(); });
-  if (slug()) mount();
+  // LeetCode changes the address first and can show the page before for a while.
+  const swap = () => option("swapDelay") ? setTimeout(mount, Number(option("swapDelay"))) : mount();
+  window.openContest = path => {
+    if (slug()) saveLayout();
+    history.pushState(null, "", path);
+    swap();
+  };
+  addEventListener("popstate", () => { if (contest()) swap(); else if (slug()) mount(); });
+  if (slug() || contest()) mount();
 }
 
 module.exports = { problemPage };

@@ -85,4 +85,51 @@ async function lockReleased(page, slug) {
     .some(({ name }) => name.startsWith(`lc-zen-attempt/${slug}/`)), slug, { polling: 50, timeout: 15000 });
 }
 
-module.exports = { lockReleased, withBackgroundTabs, withExtension };
+// Every way the extension could show itself on a contest page, recorded from the first moment of every page.
+async function watchContest(page) {
+  await page.addInitScript(() => {
+    window.contestTrace = [];
+    window.contestDialogs = 0;
+    const contest = () => location.pathname.startsWith("/contest/");
+    const marked = element => element.getAttributeNames().some(name => name.includes("lc-zen")) || /lc-zen/.test(element.getAttribute("style"));
+    new MutationObserver(records => {
+      for (const { target, attributeName } of contest() ? records : []) {
+        if (attributeName.includes("lc-zen") && target.hasAttribute(attributeName)) window.contestTrace.push(attributeName);
+      }
+    }).observe(document, { subtree: true, attributes: true });
+    for (const type of ["click", "mousedown", "input"]) {
+      addEventListener(type, event => { if (contest() && !event.isTrusted) window.contestTrace.push(type); }, true);
+    }
+    const frame = () => {
+      if (contest()) {
+        for (const element of document.querySelectorAll("*")) if (marked(element)) window.contestTrace.push(element.outerHTML.slice(0, 120));
+        window.contestDialogs += [...document.querySelectorAll("[role='dialog'], [role='alertdialog']")]
+          .filter(dialog => getComputedStyle(dialog).opacity !== "0").length;
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+// What a page looks like and holds, to compare it with the same page without the extension.
+const pageState = page => page.evaluate(async () => {
+  const probe = "probe/" + crypto.randomUUID();
+  const locks = await navigator.locks.request(probe, async () => {
+    const { held, pending } = await navigator.locks.query();
+    const { clientId } = held.find(({ name }) => name === probe);
+    return [...held, ...pending].filter(lock => lock.clientId === clientId && lock.name !== probe).map(({ name }) => name);
+  });
+  const elements = [...document.querySelectorAll("*")];
+  return {
+    address: location.pathname, html: document.documentElement.outerHTML, locks, events: window.events,
+    boxes: elements.map(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      const { display, visibility, opacity } = getComputedStyle(element);
+      return [element.tagName, x, y, width, height, display, visibility, opacity].join();
+    }),
+    code: document.querySelector("#code")?.value, focus: document.activeElement?.id, trace: window.contestTrace, dialogs: window.contestDialogs,
+  };
+});
+
+module.exports = { lockReleased, pageState, watchContest, withBackgroundTabs, withExtension };

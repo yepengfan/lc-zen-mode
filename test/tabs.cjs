@@ -1,7 +1,7 @@
 // Several tabs open at once: which attempt a second tab joins, and which attempt LeetCode's one clock belongs to.
 const assert = require("node:assert/strict");
 const { problemPage } = require("./attempt-page.cjs");
-const { lockReleased, withBackgroundTabs } = require("./harness.cjs");
+const { lockReleased, pageState, watchContest, withBackgroundTabs } = require("./harness.cjs");
 
 // Longer than every delay in the content scripts, including the wait for a page that is just closing.
 const settled = 1600;
@@ -259,6 +259,61 @@ async function runHost(browser, host, popupUrl) {
       await unlocked(second, "the tab that joined it");
       await locked(other, "another problem");
       for (const page of [other, first, second]) await page.close();
+    },
+
+    async "a contest tab and a problem tab leave each other alone"() {
+      await settings(countdown);
+      const contest = await browser.newPage();
+      contest.on("pageerror", error => errors.push(error.message));
+      await watchContest(contest);
+      await contest.goto(origin + "/contest/weekly-contest-480/problems/both/");
+      await contest.locator("#code").fill("contest work");
+      const before = await pageState(contest);
+      const same = async message => assert.deepEqual(await pageState(contest), before, message);
+      // The same problem outside the contest, and another one.
+      for (const slug of ["both", "other"]) {
+        const problem = await open(slug);
+        await started(problem, slug, "timer");
+        await same(slug + " was opened in another tab");
+        await problem.locator("#code").fill("my work");
+        await nearlyDone(problem);
+        await unlocked(problem, "its countdown unlocks the problem");
+        await contest.bringToFront();
+        await contest.waitForTimeout(settled);
+        await same("the countdown of another tab ended");
+        await problem.close();
+      }
+
+      const problem = await open("unsolved");
+      await started(problem, "unsolved", "timer");
+      await problem.locator("#code").fill("my work");
+      const { events } = await state(problem);
+      await contest.bringToFront();
+      await contest.evaluate(() => window.submit("703", "accepted"));
+      await contest.reload();
+      await contest.goto(origin + "/contest/weekly-contest-480/problems/next/");
+      await contest.waitForTimeout(settled);
+      assert.deepEqual((await pageState(contest)).trace, []);
+      await problem.bringToFront();
+      await locked(problem, "a submission in a contest tab");
+      const after = await state(problem);
+      assert.deepEqual([after.code, after.events], ["my work", events], "the contest tab leaves the code and the clock alone");
+      assert.ok(await seconds(problem) > 40, "the countdown goes on");
+      await contest.close();
+      await problem.close();
+    },
+
+    async "a tab that goes on to a contest gives up its locks"() {
+      const first = await open("held");
+      await started(first, "held");
+      const second = await open("held");
+      // It is still finding out whether the first tab stays.
+      await until(second, async () => (await navigator.locks.query()).held.some(({ name }) => name === "lc-zen-attempt/held/"));
+      await second.evaluate(() => window.openContest("/contest/"));
+      await second.waitForTimeout(100);
+      assert.deepEqual((await pageState(second)).locks, []);
+      await first.close();
+      await second.close();
     },
 
     async "a countdown started by hand belongs to the tab it was started in"() {
