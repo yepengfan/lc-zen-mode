@@ -7,7 +7,7 @@ const { createServer } = require("node:https");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { problemPage } = require("./attempt-page.cjs");
-const { withExtension } = require("./harness.cjs");
+const { pageState, watchContest, withExtension } = require("./harness.cjs");
 
 const settled = 800; // Longer than every delay in the content scripts, for checks that nothing happens.
 
@@ -26,6 +26,7 @@ function certificate() {
 async function runHost(host, port, { keepPages }) {
   const problem = slug => `https://${host}/problems/${slug}/description/`;
   const list = `https://${host}/problemset/`;
+  const contest = `https://${host}/contest/weekly-contest-480/problems/timed/`;
   const elsewhere = "https://example.com/";
   const errors = [];
 
@@ -106,6 +107,26 @@ async function runHost(host, port, { keepPages }) {
     console.log(`${host} ok - Back continues the attempt with a page ${keepPages ? "Chrome kept" : "loaded again"}, and another problem ends it`);
   }
 
+  // A contest page keeps its code, and one that Chrome kept also the cursor, whatever page comes between.
+  async function checkContest(browser) {
+    const page = await browser.newPage();
+    page.on("pageerror", error => errors.push(error.message));
+    await watchContest(page);
+    await page.goto(contest);
+    await page.locator("#code").fill("contest work");
+    const before = await pageState(page);
+    for (const address of [elsewhere, problem("between")]) {
+      const saved = await page.evaluate(() => sessionStorage.getItem("lc-zen-attempt"));
+      await leaveAndReturn(page, address);
+      await page.waitForTimeout(settled);
+      const after = await pageState(page);
+      assert.deepEqual(after, { ...before, focus: keepPages ? "code" : "" }, "Back to a contest from " + address);
+      if (address === elsewhere) assert.equal(await page.evaluate(() => sessionStorage.getItem("lc-zen-attempt")), saved);
+    }
+    await page.close();
+    console.log(`${host} ok - Back leaves a contest page ${keepPages ? "Chrome kept" : "loaded again"} alone`);
+  }
+
   async function checkRestore(browser, popup, restart) {
     let page = await open(browser, "restored");
     let before = await snapshot(page);
@@ -130,23 +151,33 @@ async function runHost(host, port, { keepPages }) {
     const otherSite = await open(browser, "restored", problem("restored").replace(host, host.endsWith(".cn") ? "leetcode.com" : "leetcode.cn"));
     await otherSite.close();
 
+    const inContest = await browser.newPage();
+    await inContest.goto(contest);
+    await inContest.locator("#code").fill("contest work");
+
     before = await snapshot(page);
     const otherBefore = await snapshot(other);
     // Chrome writes a tab's session storage to disk a few seconds after it changed.
     await page.waitForTimeout(6000);
     browser = await restart();
-    const restored = slug => browser.pages().filter(page => page.url().startsWith(problem(slug)));
-    for (const deadline = Date.now() + 15000; restored("restored").length < 2 || !restored("other").length;) {
+    const restored = (slug, address = problem(slug)) => browser.pages().filter(page => page.url().startsWith(address));
+    for (const deadline = Date.now() + 15000; restored("restored").length < 2 || !restored("other").length || !restored("timed", contest).length;) {
       assert.ok(Date.now() < deadline, "the tabs must be restored");
       await new Promise(done => setTimeout(done, 100));
     }
     for (const page of restored("restored")) await assertContinued(page, before, [], "a browser restart");
     await assertContinued(restored("other")[0], otherBefore, [], "a browser restart with another problem");
+    const [contestPage] = restored("timed", contest);
+    const { code, locks, events: touched, html } = await pageState(contestPage);
+    assert.deepEqual({ code, locks, touched }, { code: "contest work", locks: [], touched: [] }, "a contest after a browser restart");
+    assert.doesNotMatch(html, /lc-zen/);
+    assert.equal(await contestPage.evaluate(() => sessionStorage.length), 0);
     console.log(`${host} ok - a duplicated tab and a browser restart with several tabs continue the attempts`);
   }
 
   await withExtension(async (browser, popupUrl, restart) => {
     await checkBack(browser);
+    await checkContest(browser);
     if (keepPages) return;
     const popup = await browser.newPage();
     await popup.goto(popupUrl);
@@ -168,7 +199,7 @@ async function main() {
       return;
     }
     response.setHeader("Content-Type", "text/html; charset=utf-8");
-    response.end(request.url.startsWith("/problems/") ? problemPage(host.endsWith(".cn")) : "<!doctype html><title>Elsewhere</title>List");
+    response.end(/^\/(?:problems|contest)\//.test(request.url) ? problemPage(host.endsWith(".cn")) : "<!doctype html><title>Elsewhere</title>List");
   });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const { port } = server.address();

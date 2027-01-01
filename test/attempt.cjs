@@ -1,7 +1,7 @@
 // Attempts end to end: what a refresh continues, what unlocks solutions, navigation, and AI, and the AI panel's space.
 const assert = require("node:assert/strict");
 const { problemPage } = require("./attempt-page.cjs");
-const { lockReleased, withExtension } = require("./harness.cjs");
+const { lockReleased, pageState, watchContest, withExtension } = require("./harness.cjs");
 
 const settled = 800; // Longer than every delay in the content scripts, for checks that nothing happens.
 const buttonOf = name => `.flexlayout__tab_button:has(#${name}_tab)`;
@@ -11,9 +11,13 @@ async function runHost(browser, host, popupUrl) {
   const origin = "https://" + host;
   const url = slug => `${origin}/problems/${slug}/description/`;
   const errors = [];
-  await browser.route(origin + "/**", route => route.fulfill(route.request().resourceType() === "document"
-    ? { contentType: "text/html; charset=utf-8", body: route.request().url().includes("/problems/") ? problemPage(chinese) : "<!doctype html>List" }
-    : { contentType: "application/json", body: "{}" }));
+  // The extension does not run on this site, so it shows the same pages without it.
+  const plain = "https://example.com";
+  for (const site of [origin, plain]) {
+    await browser.route(site + "/**", route => route.fulfill(route.request().resourceType() === "document"
+      ? { contentType: "text/html; charset=utf-8", body: /\/(?:problems|contest)\//.test(route.request().url()) ? problemPage(chinese) : "<!doctype html>List" }
+      : { contentType: "application/json", body: "{}" }));
+  }
   const popup = await browser.newPage();
   await popup.goto(popupUrl);
   const settings = values => popup.evaluate(values => chrome.storage.local.set(values), values);
@@ -81,7 +85,134 @@ async function runHost(browser, host, popupUrl) {
     await page.reload();
   }
 
+  const contestProblem = "/contest/weekly-contest-480/problems/";
+  const everySwitchOn = { showDifficulty: true, showAcceptedCount: true, showAcceptanceRate: true, showSupplement: true,
+    showSolutions: true, showSubmissions: true, showNavigation: true };
+  const savedByExtension = page => page.evaluate(() => [localStorage.getItem("lc-zen-clock"), sessionStorage.getItem("lc-zen-attempt")]);
+  // Does the same on both sites and compares. The site without the extension needs no time to settle.
+  async function sameOnBoth(pages, message) {
+    await pages[0].waitForTimeout(settled);
+    const [page, expected] = await Promise.all(pages.map(pageState));
+    assert.deepEqual(page.trace, [], `${message}: no trace of the extension`);
+    assert.deepEqual(page, expected, `${message}: the same as without the extension`);
+    assert.deepEqual(page.locks, [], `${message}: no lock`);
+  }
+
   const checks = {
+    async "contest pages are the same as without the extension"() {
+      for (const values of [{}, { ...everySwitchOn, timerMode: "countdown" }]) {
+        await settings(values);
+        // A virtual contest has the same addresses as the contest it repeats.
+        await Promise.all(["/contest/", "/contest/weekly-contest-480/", "/contest/biweekly-contest-199/", "/contest/weekly-contest-480/ranking/",
+          "/contest/globalranking/", contestProblem + "direct/", contestProblem + "listed/submissions/",
+          "/contest/biweekly-contest-199/problems/described/description/"].map(async address => {
+          const pages = [await browser.newPage(), await browser.newPage()];
+          const both = act => Promise.all(pages.map(act));
+          await both(watchContest);
+          await Promise.all(pages.map((page, index) => page.goto([origin, plain][index] + address)));
+          const saved = await savedByExtension(pages[0]);
+          await sameOnBoth(pages, address);
+          if (address.includes("/problems/")) {
+            await both(page => code(page).fill("contest work"));
+            await both(page => page.evaluate(() => window.submit("801", "accepted")));
+            await sameOnBoth(pages, address + " after an accepted submission");
+            assert.equal(await code(pages[0]).inputValue(), "contest work");
+          }
+          await both(page => page.reload());
+          await sameOnBoth(pages, address + " after a refresh");
+          assert.deepEqual(await savedByExtension(pages[0]), saved, address + ": nothing saved");
+          await both(page => page.close());
+        }));
+      }
+      await popup.evaluate(() => chrome.storage.local.clear());
+    },
+
+    async "a contest entered from a problem in the page is left alone, and the problem continues afterwards"() {
+      const pages = [await browser.newPage(), await browser.newPage()];
+      const [page] = pages;
+      const both = act => Promise.all(pages.map(act));
+      await both(watchContest);
+      await Promise.all(pages.map((page, index) => page.goto([origin, plain][index] + "/problems/before/description/")));
+      await started(page, "before");
+      await both(page => code(page).fill("my work"));
+      await both(page => page.locator("#ask").evaluate(ask => ask.click()));
+      await page.locator("[data-lc-zen-grow]").waitFor();
+      await page.waitForFunction(() => document.querySelector("#readout").textContent >= "00:00:01");
+      const before = await seconds(page);
+      const saved = await savedByExtension(page);
+      // LeetCode changes the address first. The problem stays on screen until it has loaded the contest.
+      await both(page => page.evaluate(() => localStorage.setItem("fixture.swapDelay", "300")));
+      for (const address of ["/contest/", contestProblem + "entered/"]) {
+        await both(page => page.evaluate(address => {
+          window.events.length = 0;
+          window.openContest(address);
+        }, address));
+        assert.equal(await page.evaluate(() => document.querySelectorAll("[data-lc-zen-hidden], [data-lc-zen-ai], [data-lc-zen-grow], html[data-lc-zen-problem]").length), 0);
+        await page.waitForFunction(() => !document.querySelector("#clock"));
+        // Styles the extension leaves without effect go with the problem.
+        await both(page => page.evaluate(() => { window.contestTrace.length = 0; }));
+        await sameOnBoth(pages, address + " entered in the page");
+        await settings({ showSolutions: true, showSubmissions: true, showNavigation: true, autoStartTimer: false });
+        await settings({ showSolutions: false, showSubmissions: false, showNavigation: false, autoStartTimer: true });
+        await sameOnBoth(pages, address + " after the switches changed");
+      }
+      await both(page => code(page).fill("contest work"));
+      await both(page => page.evaluate(() => window.submit("802", "accepted")));
+      await sameOnBoth(pages, "a contest problem after an accepted submission");
+      assert.deepEqual(await savedByExtension(page), saved, "nothing saved");
+
+      // Back to the problem, which continues unsolved, and forward to the contest again.
+      await page.evaluate(() => { window.events.length = 0; });
+      await page.evaluate(() => history.go(-2));
+      await page.locator("#clock").waitFor();
+      await page.waitForTimeout(settled);
+      assert.equal(await code(page).inputValue(), "my work");
+      assert.ok(await seconds(page) >= before);
+      assert.deepEqual(await events(page), [], "neither the code nor the clock is touched");
+      await assertSolved(page, false, "the problem after a contest");
+      await pages[1].evaluate(() => history.go(-2));
+      await pages[1].locator("#clock").waitFor();
+      await both(page => page.evaluate(() => { window.events.length = 0; history.go(2); }));
+      await both(page => page.waitForFunction(() => location.pathname.startsWith("/contest/") && !document.querySelector("#clock")));
+      await both(page => page.evaluate(() => { window.contestTrace.length = 0; }));
+      await sameOnBoth(pages, "a contest problem after Forward");
+      assert.equal(await code(page).inputValue(), "contest work");
+
+      // Another problem from there starts a new attempt as usual.
+      await page.evaluate(() => window.enter("after"));
+      await started(page, "after");
+      await assertSolved(page, false, "a new problem after a contest");
+      await page.evaluate(() => { for (const name of ["fixture.swapDelay", "layout"]) localStorage.removeItem(name); });
+      await both(page => page.close());
+    },
+
+    async "a contest entered while a problem is being set up shows none of it"() {
+      await settings({ timerMode: "countdown", countdownMinutes: 5 });
+      const page = await browser.newPage();
+      await watchContest(page);
+      await page.goto(origin + "/contest/");
+      await page.evaluate(() => {
+        localStorage.setItem("fixture.swapDelay", "600");
+        new MutationObserver((records, observer) => {
+          if (!document.querySelector("#clock-dialog")) return;
+          observer.disconnect();
+          window.openContest("/contest/");
+        }).observe(document.body, { childList: true });
+        window.enter("left");
+      });
+      await page.waitForFunction(() => location.pathname === "/contest/" && document.querySelector("#clock"));
+      await page.waitForFunction(() => !document.querySelector("#clock"));
+      assert.equal(await page.evaluate(() => window.contestDialogs), 0, "the clock's menu must not appear");
+      await page.waitForTimeout(settled);
+      assert.equal(await page.locator("[role='dialog']").count(), 0);
+      assert.equal((await events(page)).some(([action]) => action === "start"), false, "the clock must not start");
+      await page.goBack();
+      await started(page, "left", "timer", 5);
+      await page.evaluate(() => localStorage.removeItem("fixture.swapDelay"));
+      await popup.evaluate(() => chrome.storage.local.clear());
+      await page.close();
+    },
+
     async "a refresh continues the attempt, and another problem or a new visit starts one"() {
       const page = await open("one");
       await started(page, "one");

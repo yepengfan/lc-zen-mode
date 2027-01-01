@@ -40,6 +40,7 @@ LeetCode has one clock for all tabs, and **the most recently opened problem uses
 - **Links to hidden tabs.** While a tab is hidden, a link to it, such as a solution someone shared, shows the description instead, and so does turning its switch off while you read it. The result of a submission always stays on screen.
 - **AI panel.** While you solve, an open Leet AI panel is hidden and the other panes use its space. Your saved LeetCode layout and the chat stay as they are, and the panel returns when you solve the problem or turn on **Navigation and AI**.
 - **Timer.** **Auto-start timer** is on by default and starts LeetCode's native stopwatch from zero. To count down instead, choose **Countdown** and enter 1 to 600 minutes. Turn auto-start off to operate the timer yourself. Changing these settings leaves the current clock as it is, and so does switching tabs or languages within a problem.
+- **Contests.** LC Zen Mode stays off on all contest pages, including contest problems and virtual contests.
 - **Starter code.** **Start with starter code** is on by default. A new attempt uses LeetCode's reset control to restore the selected language's starter code. If you interact with the editor before the reset runs, that attempt keeps your code. Turn the switch off to keep whatever code LeetCode loads, including saved drafts. Submission history stays as it is.
 
 ## Install locally
